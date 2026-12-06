@@ -539,37 +539,54 @@ private:
 
         const auto ttMove = tryFetchTtMove(ttProbe);
 
-        /* noisy picker auto prunes bad noisy - no need to handle it here */
-        MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+        /* returns false if the search was stopped */
+        const auto searchMoves = [&](auto& picker) -> bool {
+            while (const auto& moveOpt = picker.pickNextMove(board)) {
+                const auto move = moveOpt.value();
 
-        while (const auto& moveOpt = picker.pickNextMove(board)) {
-            const auto move = moveOpt.value();
+                if (!makeMove(board, move)) {
+                    continue;
+                }
 
-            if (!makeMove(board, move)) {
-                continue;
+                const Score score = -quiesence<isPv>(m_stackItr->board, -beta, -alpha);
+                undoMove();
+
+                if (isSearchStopped())
+                    return false;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                }
+
+                if (score >= beta) {
+                    bestMove = move;
+                    ttFlag = core::TtBeta;
+                    break;
+                }
+
+                if (score > alpha) {
+                    bestMove = move;
+                    ttFlag = core::TtExact;
+                    alpha = score;
+                }
             }
 
-            const Score score = -quiesence<isPv>(m_stackItr->board, -beta, -alpha);
-            undoMove();
+            return true;
+        };
 
-            if (isSearchStopped())
+        if (isChecked) {
+            /* when checked we must consider all evasions - including quiet moves
+             * otherwise we would return a false mate score if the only way out
+             * of check is a quiet move. if no legal moves exist then the
+             * initial "mated" score is correct */
+            MovePicker<movegen::MovePseudoLegal> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+            if (!searchMoves(picker))
                 return s_minScore;
-
-            if (score > bestScore) {
-                bestScore = score;
-            }
-
-            if (score >= beta) {
-                bestMove = move;
-                ttFlag = core::TtBeta;
-                break;
-            }
-
-            if (score > alpha) {
-                bestMove = move;
-                ttFlag = core::TtExact;
-                alpha = score;
-            }
+        } else {
+            /* noisy picker auto prunes bad noisy - no need to handle it here */
+            MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+            if (!searchMoves(picker))
+                return s_minScore;
         }
 
         core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, 0, m_ply, ttFlag);
