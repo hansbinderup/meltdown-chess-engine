@@ -1,0 +1,4 @@
+outputs
+config.json
+meltdown-*
+.base-worktree
