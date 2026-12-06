@@ -1,0 +1,33 @@
+{
+    "dev_engine": {
+        "options": []
+    },
+    "base_engine": {
+        "options": []
+    },
+    "each": {
+        "options": ["Hash=16", "Threads=1"]
+    },
+    "tournament": {
+        "rounds": 50000,
+        "concurrency": 8,
+        "time_control": "8+0.08",
+        "opening_book": "tests/books/8moves_v3.pgn",
+        "opening_book_plies": 16
+    },
+    "adjudication": {
+        "resign_move_count": 3,
+        "resign_score": 600,
+        "draw_move_number": 34,
+        "draw_move_count": 8,
+        "draw_score": 20
+    },
+    "sprt": {
+        "enabled": true,
+        "elo0": 0,
+        "elo1": 5,
+        "alpha": 0.05,
+        "beta": 0.05,
+        "model": "normalized"
+    }
+}
