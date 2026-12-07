@@ -569,6 +569,13 @@ private:
                     ttFlag = core::TtExact;
                     alpha = score;
                 }
+
+                /* evasion pruning
+                 * once an evasion has proven that we're not getting mated, the remaining
+                 * quiet evasions are unlikely to improve the score - skip them */
+                if (isChecked && !picker.getSkipQuiets() && !scoreIsMate(bestScore)) {
+                    picker.setSkipQuiets(true);
+                }
             }
 
             return true;
