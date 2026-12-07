@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/move_handling.h"
-#include "core/thread_pool.h"
 #include "core/time_manager.h"
 #include "core/transposition.h"
 #include "evaluation/static_evaluation.h"
@@ -15,7 +14,7 @@
 #include "movegen/move_types.h"
 #include "syzygy/syzygy.h"
 
-#include <future>
+#include <memory>
 
 namespace search {
 
@@ -24,20 +23,10 @@ struct MoveResult {
     BitBoard board;
 };
 
-class Searcher;
-
-struct SearcherResult {
-    Score score;
-    movegen::Move pvMove;
-    uint8_t searchedDepth;
-    std::weak_ptr<Searcher> searcher;
-};
-
-class Searcher : public std::enable_shared_from_this<Searcher> {
+class Searcher {
 
 private:
-    /* enable_shared_from_this only works if the object itself is a shared_ptr
-     * therefore hide constructor and provide a factory instead */
+    /* searchers are always shared - hide constructor and provide a factory instead */
     Searcher() = default;
 
 public:
@@ -77,6 +66,12 @@ public:
         s_searchStopped.store(value, std::memory_order_relaxed);
     }
 
+    /* has the search been stopped for all searchers (eg. main search is done or uci stop) */
+    static inline bool isSearchStoppedGlobally()
+    {
+        return s_searchStopped.load(std::memory_order_relaxed);
+    }
+
     Score inline startSearch(uint8_t depth, const BitBoard& board, Score alpha, Score beta)
     {
         assert(m_stackItr == m_stack.begin());
@@ -84,37 +79,6 @@ public:
         m_stack.front().board = board;
 
         return negamax<true, true>(depth, board, alpha, beta);
-    }
-
-    void inline startSearchAsync(ThreadPool& threadPool, uint8_t depth, const BitBoard& board, Score alpha, Score beta)
-    {
-        assert(m_stackItr == m_stack.begin());
-
-        m_searchPromise = std::promise<SearcherResult> {};
-        m_futureResult = m_searchPromise.get_future();
-
-        m_stack.front().board = board;
-
-        [[maybe_unused]] const bool started = threadPool.submit([this, depth, board, alpha, beta] {
-            SearcherResult result {
-                .score = negamax<true, true>(depth, board, alpha, beta),
-                .pvMove = m_searchTables.getBestPvMove(),
-                .searchedDepth = m_searchTables.getPvSize(),
-                .searcher = weak_from_this()
-            };
-
-            /* Stop any searches going on in other threads, so we're not waiting on the slowest search */
-            setSearchStopped(true);
-
-            m_searchPromise.set_value(result);
-        });
-
-        assert(started);
-    }
-
-    constexpr std::optional<SearcherResult> getSearchResult()
-    {
-        return m_futureResult.get();
     }
 
     constexpr movegen::Move getPvMove() const
@@ -747,9 +711,6 @@ private:
 
     std::array<StackInfo, s_maxSearchDepth> m_stack;
     decltype(m_stack)::iterator m_stackItr = m_stack.begin();
-
-    std::promise<SearcherResult> m_searchPromise;
-    std::future<SearcherResult> m_futureResult;
 
     evaluation::StaticEvaluation m_staticEval;
 };

@@ -4,20 +4,19 @@
 #include "core/time_manager.h"
 #include "core/transposition.h"
 #include "core/zobrist_hashing.h"
-#include "evaluation/move_vote_map.h"
 #include "interface/outputs.h"
 #include "movegen/move_types.h"
 #include "search/searcher.h"
 
 #include "fmt/ranges.h"
 #include <atomic>
+#include <span>
 
 #include <chrono>
 
 namespace evaluation {
 
 using search::Searcher;
-using search::SearcherResult;
 
 class Evaluator {
 public:
@@ -189,13 +188,34 @@ private:
         return static_cast<double>(pvNodes) / totalNodes;
     }
 
+    /* lazy smp: every searcher runs its own iterative deepening, sharing only the transposition table
+     * the main searcher manages time and reports the search - helpers search until they're stopped */
     constexpr movegen::Move startIterativeDeepening(uint8_t depth, const BitBoard& board)
     {
-        const movegen::Move bestMove = m_searchers.size() == 1
-            ? iterativeDeepeningSingle(depth, board)
-            : iterativeDeepeningMulti(depth, board);
+        Searcher::setSearchStopped(false);
 
+        auto& mainSearcher = m_searchers.front();
+        const auto helpers = std::span(m_searchers).subspan(1);
+
+        m_activeHelpers.store(helpers.size(), std::memory_order_relaxed);
+        for (auto& helper : helpers) {
+            [[maybe_unused]] const bool started = m_threadPool.submit([this, helper, depth, board] {
+                iterativeDeepening(*helper, false, depth, board);
+
+                if (m_activeHelpers.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                    m_activeHelpers.notify_one();
+                }
+            });
+            assert(started);
+        }
+
+        const movegen::Move bestMove = iterativeDeepening(*mainSearcher, true, depth, board);
+
+        /* main search is done - stop the helpers and wait for them to finish */
         stop();
+        for (auto active = m_activeHelpers.load(std::memory_order_acquire); active != 0; active = m_activeHelpers.load(std::memory_order_acquire)) {
+            m_activeHelpers.wait(active, std::memory_order_acquire);
+        }
 
         return bestMove;
     }
@@ -253,26 +273,26 @@ private:
         }
     };
 
-    constexpr movegen::Move iterativeDeepeningSingle(uint8_t depth, const BitBoard& board)
+    /* iterative deepening with aspiration windows for a single searcher
+     * only the main searcher manages time and prints search info */
+    constexpr movegen::Move iterativeDeepening(Searcher& searcher, bool isMain, uint8_t depth, const BitBoard& board)
     {
-        const auto& singleSearcher = m_searchers.front();
         Score bestScore = 0;
         movegen::Move bestMove;
 
         for (uint8_t d = 1; d <= depth; d++) {
-            if (!TimeManager::timeForAnotherSearch(d)) {
+            if (isMain && !TimeManager::timeForAnotherSearch(d)) {
                 break;
             }
 
             AspirationWindow window(d, bestScore);
 
             while (true) {
-                Searcher::setSearchStopped(false);
+                const auto score = searcher.startSearch(window.searchDepth(), board, window.alpha, window.beta);
 
-                const auto score = singleSearcher->startSearch(window.searchDepth(), board, window.alpha, window.beta);
-
-                if (TimeManager::hasTimedOut()) {
-                    break;
+                /* search was aborted (time is up or main search is done) - the result is incomplete */
+                if (Searcher::isSearchStoppedGlobally() || TimeManager::hasTimedOut()) {
+                    return bestMove;
                 }
 
                 if (score <= window.alpha) {
@@ -281,10 +301,13 @@ private:
                     window.widenOnFailHigh();
                 } else {
                     bestScore = score;
-                    interface::printSearchInfo(singleSearcher, score, d, getNodes(), getTbHits());
-                    bestMove = singleSearcher->getPvMove();
-                    m_ponderMove = singleSearcher->getPonderMove();
-                    TimeManager::updateMoveStability(bestMove, score, pvMoveNodeFraction(bestMove));
+                    bestMove = searcher.getPvMove();
+
+                    if (isMain) {
+                        interface::printSearchInfo(m_searchers.front(), score, d, getNodes(), getTbHits());
+                        m_ponderMove = searcher.getPonderMove();
+                        TimeManager::updateMoveStability(bestMove, score, pvMoveNodeFraction(bestMove));
+                    }
 
                     break;
                 }
@@ -296,117 +319,13 @@ private:
         return bestMove;
     }
 
-    /* currently using a more primitive iterative deepening with fixed window search
-     * update to use similar implementation as single threaded search */
-    constexpr movegen::Move iterativeDeepeningMulti(uint8_t depth, const BitBoard& board)
-    {
-        movegen::Move bestMove;
-        uint8_t d = 1;
-        Score alpha = s_minScore;
-        Score beta = s_maxScore;
-
-        while (d <= depth) {
-            if (!TimeManager::timeForAnotherSearch(d)) {
-                break;
-            }
-
-            Searcher::setSearchStopped(false);
-
-            /* Thread voting: https://www.chessprogramming.org/Lazy_SMP */
-            std::array<SearcherResult, s_maxThreads> searchResults {};
-            uint8_t numSearchResults {};
-
-            for (auto& searcher : m_searchers) {
-                searcher->startSearchAsync(m_threadPool, d, board, alpha, beta);
-            }
-
-            for (auto& searcher : m_searchers) {
-                const auto& result = searcher->getSearchResult();
-                if (result.has_value()) {
-                    // If didn't fall out of window and wasn't an immediate early termination, push back to results
-                    if ((result.value().score > alpha) && (result.value().score < beta) && result.value().searchedDepth > 0) {
-                        searchResults.at(numSearchResults) = result.value();
-                        ++numSearchResults;
-                    }
-                }
-            }
-
-            /* use previous search if we timed out - it means that the current search was incomplete */
-            if (TimeManager::hasTimedOut()) {
-                break;
-            }
-
-            if (numSearchResults == 0) {
-                alpha = s_minScore;
-                beta = s_maxScore;
-
-                continue;
-            }
-
-            m_movesVotes.clear();
-
-            for (uint8_t i = 0; i < numSearchResults; i++) {
-
-                const auto& result = searchResults.at(i);
-
-                const Score score = result.score;
-                const uint8_t depth = result.searchedDepth;
-                const auto move = result.pvMove;
-
-                /* Can be tweaked for optimization */
-                int64_t voteWeight = (score - s_minScore) * depth;
-
-                m_movesVotes.insertOrIncrement(move, voteWeight);
-            }
-
-            int64_t maxVote = -std::numeric_limits<int64_t>::max();
-
-            for (const auto& [move, vote] : m_movesVotes) {
-                if (vote > maxVote) {
-                    maxVote = vote;
-                    bestMove = move;
-                }
-            }
-
-            uint8_t bestWinningDepth = 0;
-            SearcherResult bestWinningResult;
-
-            for (uint8_t i = 0; i < numSearchResults; i++) {
-                if (searchResults.at(i).pvMove == bestMove) {
-                    if (depth > bestWinningDepth) {
-                        bestWinningResult = searchResults.at(i);
-                        bestWinningDepth = depth;
-                    }
-                }
-            }
-
-            /* prepare window for next iteration */
-            alpha = bestWinningResult.score - spsa::aspirationWindow;
-            beta = bestWinningResult.score + spsa::aspirationWindow;
-
-            const auto searcher = bestWinningResult.searcher.lock();
-            if (!searcher) {
-                /* should not happen during a search - have we been stopped? */
-                break;
-            }
-
-            interface::printSearchInfo(searcher, bestWinningResult.score, d, getNodes(), getTbHits());
-            m_ponderMove = searcher->getPonderMove();
-
-            TimeManager::updateMoveStability(bestMove, bestWinningResult.score, pvMoveNodeFraction(bestMove));
-
-            d++;
-        }
-
-        return bestMove;
-    }
-
     std::atomic_bool m_killed { false };
 
     ThreadPool m_threadPool { 3 }; /* Iterative deepening, time handler, default=1 searcher */
 
     std::vector<std::shared_ptr<Searcher>> m_searchers {};
-    MoveVoteMap<s_maxThreads> m_movesVotes {};
+    /* number of helper searchers still running */
+    std::atomic<size_t> m_activeHelpers {};
 
     bool m_isPondering { false };
     bool m_ponderingEnabled { false };
