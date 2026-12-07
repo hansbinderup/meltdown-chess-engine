@@ -188,8 +188,8 @@ private:
         const auto timeLeft = subtractOverhead(timeInput);
 
         if (s_moveTime) {
-            /* FIXME: should we account for move overhead here? */
-            s_softTimeLimit = s_moveTime.value() + timeInc;
+            /* fixed time per move - the increment is not part of it */
+            s_softTimeLimit = subtractOverhead(s_moveTime.value());
             s_hardTimeLimit = s_softTimeLimit;
         } else if (timeInput.count() == 0 && timeInc.count() == 0) {
             /* no time was specified - search until stopped */
