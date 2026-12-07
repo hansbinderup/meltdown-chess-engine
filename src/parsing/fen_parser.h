@@ -71,6 +71,15 @@ public:
             }
         }
 
+        /* fen can contain an en passant square that can't be captured
+         * remove it, so the hash is equal to the same position reached by moves */
+        if (board.enPessant.has_value()) {
+            const Piece capturingPawn = board.player == PlayerWhite ? WhitePawn : BlackPawn;
+            if (!core::canCaptureEnpessant(nextPlayer(board.player), board.enPessant.value(), board.pieces[capturingPawn])) {
+                board.enPessant.reset();
+            }
+        }
+
         /* last thing to do - update hashes so they reflect the full board state */
         board.hash = core::generateHash(board);
         board.kpHash = core::generateKingPawnHash(board);
