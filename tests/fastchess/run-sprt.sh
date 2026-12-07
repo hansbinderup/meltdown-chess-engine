@@ -1,6 +1,6 @@
 #!/bin/bash
 
-set -e
+set -eo pipefail
 
 # usage: ./run-sprt.sh [base-ref]
 #
@@ -92,6 +92,16 @@ echo "Follow using:"
 echo "tail -f $RESULT_OUTPUT"
 echo "<ctrl-c> will stop tests early"
 
+# output is written to the results file - in CI it's also printed so it can be followed in the log
+# tee ignores interrupts (-i) so the final results are still written when fastchess is interrupted
+output() {
+    if [[ -n "$CI" ]]; then
+        tee -i "$RESULT_OUTPUT"
+    else
+        cat > "$RESULT_OUTPUT"
+    fi
+}
+
 "$FASTCHESS" \
     -engine cmd="$SCRIPT_DIR/meltdown-dev" name=meltdown-dev "${DEV_OPTIONS[@]}" \
     -engine cmd="$SCRIPT_DIR/meltdown-base" name=meltdown-base "${BASE_OPTIONS[@]}" \
@@ -104,7 +114,7 @@ echo "<ctrl-c> will stop tests early"
     "${SPRT_STRING[@]}" \
     -ratinginterval 10 \
     -pgnout file="$PGN_OUTPUT" \
-    > "$RESULT_OUTPUT"
+    | output
 
 echo "Match finished!"
 echo "Results saved in $RESULT_OUTPUT"
