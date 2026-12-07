@@ -77,8 +77,16 @@ public:
         assert(m_stackItr == m_stack.begin());
 
         m_stack.front().board = board;
+        m_rootBestMove = movegen::nullMove();
 
         return negamax<true, true>(depth, board, alpha, beta);
+    }
+
+    /* best root move of the latest search - also valid if the search was stopped,
+     * as a root move only becomes the best move once it has been fully searched */
+    constexpr std::optional<movegen::Move> getRootBestMove() const
+    {
+        return m_rootBestMove.isNull() ? std::nullopt : std::make_optional(m_rootBestMove);
     }
 
     constexpr movegen::Move getPvMove() const
@@ -455,6 +463,10 @@ public:
                 bestMove = move;
 
                 m_searchTables.updatePvTable(move, m_ply);
+
+                if constexpr (isRoot) {
+                    m_rootBestMove = move;
+                }
             }
 
             if (score >= beta) {
@@ -785,6 +797,7 @@ private:
     Repetition m_repetition;
     SearchTables m_searchTables {};
     uint8_t m_selDepth {};
+    movegen::Move m_rootBestMove {};
     bool m_isPrimary { true };
 
     struct StackInfo {
