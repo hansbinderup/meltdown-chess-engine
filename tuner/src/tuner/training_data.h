@@ -80,12 +80,7 @@ inline std::optional<double> parseResult(std::string_view sv)
 
 inline uint8_t computePhase(const BitBoard& board)
 {
-    uint8_t phase = 0;
-    for (const auto piece : magic_enum::enum_values<Piece>()) {
-        phase += std::popcount(board.pieces[piece]) * s_piecePhaseValues[piece];
-    }
-
-    return phase;
+    return evaluation::computeGamePhase(board);
 }
 
 inline bool unpackTrainingData(std::array<TrainingData, s_positions>& data)

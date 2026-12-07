@@ -686,7 +686,7 @@ private:
     {
         const bool isDraw = board.halfMoves >= 100 || m_repetition.isRepetition(board, m_stackItr->board.hash, m_ply) || board.hasInsufficientMaterial();
         if (isDraw) {
-            return m_staticEval.getDrawScore(m_nodes, m_ply);
+            return m_staticEval.getDrawScore(board, m_nodes, m_ply);
         }
 
         return std::nullopt;

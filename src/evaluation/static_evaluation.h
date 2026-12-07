@@ -23,6 +23,19 @@ namespace evaluation {
         score -= func<PlayerBlack>(__VA_ARGS__); \
     }
 
+/* game phase based on the remaining pieces
+ * NOTE: promotions can add pieces beyond the starting material, so the phase
+ * must be capped - otherwise the endgame weight would become negative */
+inline uint8_t computeGamePhase(const BitBoard& board)
+{
+    uint8_t phase = 0;
+    for (const auto piece : magic_enum::enum_values<Piece>()) {
+        phase += std::popcount(board.pieces[piece]) * s_piecePhaseValues[piece];
+    }
+
+    return std::min(phase, s_middleGamePhase);
+}
+
 class StaticEvaluation {
 public:
     /* computes the static evaluation for the given board position
@@ -58,20 +71,25 @@ public:
         APPLY_SCORE(getPawnPushThreatScore, board, ctx);
         APPLY_SCORE(getPassedPawnsScore, board, ctx);
 
+        /* promotions can add pieces beyond the starting material - cap the phase */
+        m_phase = std::min(m_phase, s_middleGamePhase);
+
         const uint8_t scaleFactor = computeEgScaleFactor(board, score);
         const Score evaluation = score.phaseScore(m_phase, scaleFactor);
 
         return board.player == PlayerWhite ? evaluation : -evaluation;
     }
 
-    inline Score getDrawScore(uint64_t nodes, uint8_t ply) const
+    inline Score getDrawScore(const BitBoard& board, uint64_t nodes, uint8_t ply) const
     {
         /* https://web.archive.org/web/20070707023203/www.brucemo.com/compchess/programming/contempt.htm
          * add contempt factor: helps with drawing against weaker opponents - continue playing even if drawn
          * in the early stages of the game */
         constexpr evaluation::TermScore contemptFactor(-50, 0);
 
-        const Score score = contemptFactor.phaseScore(m_phase) + (nodes & 2);
+        /* NOTE: the phase must be computed from the drawn position - draws are detected
+         * before evaluating, so the phase of the last evaluation belongs to another position */
+        const Score score = contemptFactor.phaseScore(computeGamePhase(board)) + (nodes & 2);
 
         /* we need to apply the correct sign to the score based on whose turn it is */
         return ply % 2 == 0 ? score : -score;
@@ -189,7 +207,7 @@ private:
     KingPawnCache m_kpCache {};
 
     /* just default to something sensible - will be updated whenver we perform an eval */
-    uint8_t m_phase { s_middleGamePhase / 2 };
+    uint8_t m_phase {};
 };
 
 }
