@@ -148,7 +148,7 @@ private:
 
         if (command == "startpos") {
             s_board = parsing::FenParser::parse(s_startPosFen).value();
-            s_evaluator.reset();
+            s_evaluator.resetPosition();
 
             const auto subCommand = parsing::sv_next_split(args);
             if (subCommand == "moves") {
@@ -159,7 +159,7 @@ private:
             if (board.has_value()) {
                 s_board = std::move(board.value());
 
-                s_evaluator.reset();
+                s_evaluator.resetPosition();
 
                 using namespace std::string_view_literals;
                 const auto movesPos = args.rfind("moves ");

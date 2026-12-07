@@ -108,6 +108,14 @@ public:
         resetNodes();
     }
 
+    /* keeps the history tables - see SearchTables::resetPosition */
+    void resetPosition()
+    {
+        m_searchTables.resetPosition();
+        m_repetition.reset();
+        resetNodes();
+    }
+
     void updateRepetition(uint64_t hash)
     {
         m_repetition.add(hash);

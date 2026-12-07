@@ -160,11 +160,22 @@ public:
         }
     }
 
+    /* full reset - clears all search tables, eg. for a new game */
     void reset()
     {
         resetTiming(); // full reset required
         for (auto& searcher : m_searchers) {
             searcher->reset();
+        }
+    }
+
+    /* reset for a new position within the same game
+     * the history tables are kept as they are still useful for the following positions */
+    void resetPosition()
+    {
+        resetTiming();
+        for (auto& searcher : m_searchers) {
+            searcher->resetPosition();
         }
     }
 
