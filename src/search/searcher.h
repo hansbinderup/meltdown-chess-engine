@@ -72,12 +72,15 @@ public:
         return s_searchStopped.load(std::memory_order_relaxed);
     }
 
-    Score inline startSearch(uint8_t depth, const BitBoard& board, Score alpha, Score beta)
+    /* prevBestMove: best move of the previous iteration (if any) - it's always searched first */
+    Score inline startSearch(uint8_t depth, const BitBoard& board, Score alpha, Score beta, movegen::Move prevBestMove = movegen::nullMove())
     {
         assert(m_stackItr == m_stack.begin());
 
         m_stack.front().board = board;
+        m_prevBestMove = prevBestMove;
         m_rootBestMove = movegen::nullMove();
+        m_rootBestScore = s_minScore;
 
         return negamax<true, true>(depth, board, alpha, beta);
     }
@@ -87,6 +90,11 @@ public:
     constexpr std::optional<movegen::Move> getRootBestMove() const
     {
         return m_rootBestMove.isNull() ? std::nullopt : std::make_optional(m_rootBestMove);
+    }
+
+    constexpr Score getRootBestScore() const
+    {
+        return m_rootBestScore;
     }
 
     constexpr movegen::Move getPvMove() const
@@ -286,7 +294,14 @@ public:
             }
         }
 
-        const auto ttMove = tryFetchTtMove(ttProbe);
+        auto ttMove = tryFetchTtMove(ttProbe);
+        if constexpr (isRoot) {
+            /* the root tt entry might have been overwritten - always search the previous best move first
+             * this also ensures that a new best root move is better than the previous best move */
+            if (!m_prevBestMove.isNull()) {
+                ttMove = m_prevBestMove;
+            }
+        }
 
         /* internal iterative reduction (IIR)
          * the assumtion is that if no tt move was found for a given node
@@ -466,6 +481,7 @@ public:
 
                 if constexpr (isRoot) {
                     m_rootBestMove = move;
+                    m_rootBestScore = score;
                 }
             }
 
@@ -797,7 +813,9 @@ private:
     Repetition m_repetition;
     SearchTables m_searchTables {};
     uint8_t m_selDepth {};
+    movegen::Move m_prevBestMove {};
     movegen::Move m_rootBestMove {};
+    Score m_rootBestScore {};
     bool m_isPrimary { true };
 
     struct StackInfo {
