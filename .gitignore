@@ -4,3 +4,6 @@ compile_commands.json
 subprojects
 
 # meson builds are automatically ignored - no need to add them here
+
+# fastchess saves the state of interrupted matches here
+/config.json
