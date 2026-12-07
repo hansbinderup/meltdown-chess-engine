@@ -1,5 +1,6 @@
 #pragma once
 
+#include "search/continuation_history.h"
 #include "search/correction_history.h"
 #include "search/counter_moves.h"
 #include "search/history_moves.h"
@@ -14,6 +15,9 @@ public:
     {
         m_killerMoves.reset();
         m_historyMoves.reset();
+        for (auto& continuationHistory : m_continuationHistory) {
+            continuationHistory.reset();
+        }
         m_counterMoves.reset();
         m_pvTable.reset();
     }
@@ -82,6 +86,12 @@ public:
         return m_historyMoves.getNodes(move);
     }
 
+    /* continuation history entry for a previous move - plyOffset is how many plies back the move was made (1 or 2) */
+    inline PieceToHistory& getContinuationEntry(uint8_t plyOffset, Piece prevPiece, uint8_t prevTo)
+    {
+        return m_continuationHistory[plyOffset - 1].getEntry(prevPiece, prevTo);
+    }
+
     inline void updateHistoryMoves(Player player, movegen::Move move, int32_t bonus)
     {
         m_historyMoves.update(player, move, bonus);
@@ -112,6 +122,7 @@ private:
 
     KillerMoves m_killerMoves {};
     HistoryMoves m_historyMoves {};
+    std::array<ContinuationHistory, s_continuationPlies> m_continuationHistory {};
     CounterMoves m_counterMoves {};
     CorrectionHistory m_correctionHistory {};
 };
