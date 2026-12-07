@@ -67,9 +67,9 @@ public:
         m_killerMoves.update(move, ply);
     }
 
-    inline int32_t getHistoryMove(Piece movePiece, uint8_t targetPosition) const
+    inline int32_t getHistoryMove(Player player, movegen::Move move) const
     {
-        return m_historyMoves.get(movePiece, targetPosition);
+        return m_historyMoves.get(player, move);
     }
 
     inline void addHistoryNodes(movegen::Move move, uint64_t nodes)
@@ -82,9 +82,9 @@ public:
         return m_historyMoves.getNodes(move);
     }
 
-    inline void updateHistoryMoves(const BitBoard& board, movegen::Move move, uint8_t ply)
+    inline void updateHistoryMoves(Player player, movegen::Move move, int32_t bonus)
     {
-        m_historyMoves.update(board, move, ply);
+        m_historyMoves.update(player, move, bonus);
     }
 
     inline movegen::Move getCounterMove(movegen::Move prevMove) const

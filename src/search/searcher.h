@@ -318,6 +318,10 @@ public:
         movegen::Move bestMove {};
         Score bestScore = s_minScore;
         uint64_t movesSearched = 0;
+
+        /* quiet moves searched so far - penalized in history if another quiet move cuts off */
+        std::array<movegen::Move, s_maxQuietsTracked> quietsSearched {};
+        uint8_t quietsSearchedCount = 0;
         const Score seeQuietMargin = spsa::seeQuietMargin * depth;
         const Score seeNoisyMargin = spsa::seeNoisyMargin * depth * depth;
 
@@ -418,6 +422,10 @@ public:
 
             movesSearched++;
 
+            if (move.isQuietMove() && quietsSearchedCount < s_maxQuietsTracked) {
+                quietsSearched[quietsSearchedCount++] = move;
+            }
+
             if (isRoot) {
                 m_searchTables.addHistoryNodes(move, m_nodes - prevNodes);
             }
@@ -440,6 +448,10 @@ public:
                 ttFlag = core::TtBeta;
 
                 m_searchTables.updateKillerMoves(move, m_ply);
+
+                if (move.isQuietMove()) {
+                    updateQuietHistory(board.player, move, depth, quietsSearched, quietsSearchedCount);
+                }
                 if constexpr (!isRoot) {
                     const auto prevMove = (m_stackItr - 1)->move;
                     m_searchTables.updateCounterMoves(prevMove, move);
@@ -460,7 +472,7 @@ public:
             }
         }
 
-        /* update history only if all the following conditions are met:
+        /* update correction history only if all the following conditions are met:
          *   - the side to move is not in check  → avoids "unstable" positions
          *   - the best move is quiet            → excludes tactical/noisy positions
          *   - not an alpha cutoff               → avoids biased updates from fail-high
@@ -472,7 +484,6 @@ public:
             && !(ttFlag == core::TtFlag::TtAlpha && bestScore >= m_stackItr->eval)
             && !(ttFlag == core::TtFlag::TtBeta && bestScore <= m_stackItr->eval)) {
             m_searchTables.updateCorrectionHistory(board, depth, bestScore, m_stackItr->eval);
-            m_searchTables.updateHistoryMoves(board, bestMove, m_ply);
         }
 
         core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, depth, m_ply, ttFlag);
@@ -480,6 +491,22 @@ public:
     }
 
 private:
+    /* reward the quiet move causing a beta cutoff and penalize the quiet moves
+     * searched before it, as they failed to do so */
+    template<size_t size>
+    inline void updateQuietHistory(Player player, movegen::Move cutoffMove, uint8_t depth, const std::array<movegen::Move, size>& quietsSearched, uint8_t quietsSearchedCount)
+    {
+        const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
+
+        m_searchTables.updateHistoryMoves(player, cutoffMove, bonus);
+
+        for (uint8_t i = 0; i < quietsSearchedCount; i++) {
+            if (quietsSearched[i] != cutoffMove) {
+                m_searchTables.updateHistoryMoves(player, quietsSearched[i], -bonus);
+            }
+        }
+    }
+
     inline Score zeroWindow(uint8_t depth, const BitBoard& board, Score window, bool cutNode, bool nullSearch = false)
     {
         return negamax<false>(depth, board, window - 1, window, cutNode, nullSearch);
@@ -710,6 +737,7 @@ private:
     }
 
     static inline uint8_t s_numSearchers {};
+    static constexpr uint8_t s_maxQuietsTracked { 64 };
     static inline std::atomic_bool s_searchStopped { true };
 
     uint64_t m_nodes {};

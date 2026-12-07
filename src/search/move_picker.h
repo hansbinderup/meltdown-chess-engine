@@ -144,7 +144,7 @@ public:
                 return pickNextMove<player>(board);
             }
 
-            generateQuietScores<player>(board);
+            generateQuietScores<player>();
 
             m_phase = PickerPhase::QuietMove;
 
@@ -276,7 +276,7 @@ private:
 
     // TODO template over bool hasCounter, to avoid redundant check?
     template<Player player>
-    void generateQuietScores(const BitBoard& board)
+    void generateQuietScores()
     {
         const auto killerMoves = m_searchTables.getKillerMove(m_ply);
 
@@ -291,8 +291,7 @@ private:
             } else if (m_prevMove && m_moves[i] == m_searchTables.getCounterMove(m_prevMove.value())) {
                 m_scores[i] = MovePickerOffsets::CounterMove;
             } else {
-                const auto attacker = board.getAttackerAtSquare<player>(m_moves[i].fromSquare());
-                m_scores[i] = m_searchTables.getHistoryMove(attacker.value(), m_moves[i].toPos());
+                m_scores[i] = m_searchTables.getHistoryMove(player, m_moves[i]);
             }
         }
     }

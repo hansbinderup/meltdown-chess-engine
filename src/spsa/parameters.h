@@ -64,7 +64,10 @@
     TUNABLE(seeKnightValue, int32_t, 286, 200, 500, 10)             \
     TUNABLE(seeBishopValue, int32_t, 328, 200, 500, 10)             \
     TUNABLE(seeRookValue, int32_t, 511, 350, 750, 10)               \
-    TUNABLE(seeQueenValue, int32_t, 866, 750, 1150, 10)
+    TUNABLE(seeQueenValue, int32_t, 866, 750, 1150, 10)             \
+    TUNABLE(historyBonusMargin, int32_t, 170, 50, 400, 20)          \
+    TUNABLE(historyBonusBase, int32_t, 50, 0, 300, 20)              \
+    TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)
 
 #ifdef SPSA
 
