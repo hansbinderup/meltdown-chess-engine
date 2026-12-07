@@ -299,17 +299,18 @@ private:
             AspirationWindow window(d, bestScore);
 
             while (true) {
-                const auto score = searcher.startSearch(window.searchDepth(), board, window.alpha, window.beta);
+                const auto score = searcher.startSearch(window.searchDepth(), board, window.alpha, window.beta, bestMove);
 
                 /* search was aborted (time is up or main search is done) - the result is incomplete */
                 if (Searcher::isSearchStoppedGlobally() || TimeManager::hasTimedOut()) {
                     /* the unfinished search might already have found a better root move - only fully
-                     * searched moves can become the best root move, so it's safe to use */
+                     * searched moves can become the best root move and the previous best move is
+                     * always searched first, so a new best root move is better than the previous one */
                     if (isMain) {
-                        if (const auto rootBestMove = searcher.getRootBestMove()) {
-                            if (rootBestMove.value() != bestMove) {
-                                m_ponderMove = searcher.getPonderMove();
-                            }
+                        if (const auto rootBestMove = searcher.getRootBestMove(); rootBestMove && rootBestMove.value() != bestMove) {
+                            /* report the new PV, so the last reported PV matches the best move */
+                            interface::printSearchInfo(m_searchers.front(), searcher.getRootBestScore(), d, getNodes(), getTbHits());
+                            m_ponderMove = searcher.getPonderMove();
                             return rootBestMove.value();
                         }
                     }
