@@ -12,6 +12,7 @@
 
 #include "fmt/ranges.h"
 #include "magic_enum/magic_enum.hpp"
+#include <limits>
 
 namespace core {
 
@@ -295,6 +296,23 @@ constexpr BitBoard performMove(const BitBoard& board, movegen::Move move)
         return performMove<PlayerWhite>(board, move);
     else
         return performMove<PlayerBlack>(board, move);
+}
+
+/* counts the legal moves of the position - stops counting once the limit is reached */
+constexpr uint32_t countLegalMoves(const BitBoard& board, uint32_t limit = std::numeric_limits<uint32_t>::max())
+{
+    movegen::ValidMoves moves;
+    getAllMoves<movegen::MovePseudoLegal>(board, moves);
+
+    uint32_t legalMoves = 0;
+    for (const auto move : moves) {
+        if (!isKingAttacked(performMove(board, move), board.player)) {
+            if (++legalMoves >= limit)
+                break;
+        }
+    }
+
+    return legalMoves;
 }
 
 constexpr void printPositionDebug(const BitBoard& board)

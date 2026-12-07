@@ -2,6 +2,7 @@
 
 #include "core/bit_board.h"
 #include "core/board_defs.h"
+#include "core/move_handling.h"
 #include "movegen/move_types.h"
 #include "spsa/parameters.h"
 
@@ -210,6 +211,11 @@ private:
 
             s_softTimeLimit = std::min(limitTime, duration_cast<milliseconds>(spsa::timeManSoftFrac / 100.0 * baseTime));
             s_hardTimeLimit = std::min(limitTime, duration_cast<milliseconds>(spsa::timeManHardFrac / 100.0 * baseTime));
+
+            /* the move is forced - search a single depth (to have a PV move) and save the time for later */
+            if (core::countLegalMoves(board, 2) == 1) {
+                s_softTimeLimit = Duration::zero();
+            }
         }
     }
 
