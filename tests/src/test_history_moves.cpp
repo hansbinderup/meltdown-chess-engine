@@ -60,12 +60,12 @@ TEST_CASE("HistoryMoves: Scores are bounded", "[HistoryMoves]")
     for (int i = 0; i < 1000; i++) {
         historyMoves.update(PlayerWhite, quietMove, 100000);
     }
-    REQUIRE(historyMoves.get(PlayerWhite, quietMove) <= HistoryMoves::s_maxHistory);
+    REQUIRE(historyMoves.get(PlayerWhite, quietMove) <= s_maxHistory);
 
     for (int i = 0; i < 1000; i++) {
         historyMoves.update(PlayerWhite, quietMove, -100000);
     }
-    REQUIRE(historyMoves.get(PlayerWhite, quietMove) >= -HistoryMoves::s_maxHistory);
+    REQUIRE(historyMoves.get(PlayerWhite, quietMove) >= -s_maxHistory);
 }
 
 TEST_CASE("HistoryMoves: Reset functionality", "[HistoryMoves]")

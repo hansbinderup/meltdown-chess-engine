@@ -326,7 +326,8 @@ public:
         const Score seeNoisyMargin = spsa::seeNoisyMargin * depth * depth;
 
         const auto prevMove = isRoot ? std::nullopt : std::make_optional((m_stackItr - 1)->move);
-        MovePicker<movegen::MovePseudoLegal> picker(m_searchTables, m_ply, phase, ttMove, prevMove);
+        const auto continuationEntries = getContinuationEntries();
+        MovePicker<movegen::MovePseudoLegal> picker(m_searchTables, m_ply, phase, ttMove, prevMove, continuationEntries);
 
         while (const auto moveOpt = picker.pickNextMove(board)) {
             const auto move = moveOpt.value();
@@ -450,7 +451,7 @@ public:
                 m_searchTables.updateKillerMoves(move, m_ply);
 
                 if (move.isQuietMove()) {
-                    updateQuietHistory(board.player, move, depth, quietsSearched, quietsSearchedCount);
+                    updateQuietHistory(board, move, depth, continuationEntries, quietsSearched, quietsSearchedCount);
                 }
                 if constexpr (!isRoot) {
                     const auto prevMove = (m_stackItr - 1)->move;
@@ -494,17 +495,47 @@ private:
     /* reward the quiet move causing a beta cutoff and penalize the quiet moves
      * searched before it, as they failed to do so */
     template<size_t size>
-    inline void updateQuietHistory(Player player, movegen::Move cutoffMove, uint8_t depth, const std::array<movegen::Move, size>& quietsSearched, uint8_t quietsSearchedCount)
+    inline void updateQuietHistory(const BitBoard& board, movegen::Move cutoffMove, uint8_t depth, const ContinuationEntries& continuationEntries, const std::array<movegen::Move, size>& quietsSearched, uint8_t quietsSearchedCount)
     {
         const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
 
-        m_searchTables.updateHistoryMoves(player, cutoffMove, bonus);
+        const auto updateMove = [&](movegen::Move move, int32_t moveBonus) {
+            m_searchTables.updateHistoryMoves(board.player, move, moveBonus);
+
+            const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+            for (auto* entry : continuationEntries) {
+                if (entry != nullptr) {
+                    applyHistoryBonus((*entry)[piece][move.toPos()], moveBonus);
+                }
+            }
+        };
+
+        updateMove(cutoffMove, bonus);
 
         for (uint8_t i = 0; i < quietsSearchedCount; i++) {
             if (quietsSearched[i] != cutoffMove) {
-                m_searchTables.updateHistoryMoves(player, quietsSearched[i], -bonus);
+                updateMove(quietsSearched[i], -bonus);
             }
         }
+    }
+
+    /* continuation history entries for the moves 1 and 2 plies back
+     * entries are null if the move doesn't exist (root or null move) */
+    inline ContinuationEntries getContinuationEntries()
+    {
+        ContinuationEntries entries {};
+
+        for (uint8_t plyOffset = 1; plyOffset <= s_continuationPlies; plyOffset++) {
+            if (m_ply < plyOffset)
+                break;
+
+            const auto& prev = *(m_stackItr - plyOffset);
+            if (!prev.move.isNull()) {
+                entries[plyOffset - 1] = &m_searchTables.getContinuationEntry(plyOffset, prev.piece, prev.move.toPos());
+            }
+        }
+
+        return entries;
     }
 
     inline Score zeroWindow(uint8_t depth, const BitBoard& board, Score window, bool cutNode, bool nullSearch = false)
@@ -642,6 +673,11 @@ private:
         /* give opponent an extra move */
         nullMoveBoard.player = nextPlayer(nullMoveBoard.player);
 
+        /* the null move skips a stack entry - clear the moves so no
+         * stale moves are used as previous moves (counter moves, continuation history) */
+        (m_stackItr + 1)->move = movegen::nullMove();
+        (m_stackItr + 2)->move = movegen::nullMove();
+
         m_stackItr += 2;
         m_stackItr->board = nullMoveBoard;
 
@@ -675,8 +711,9 @@ private:
 
         /* update stack for next iteration */
         m_stackItr++;
-        m_stackItr->board = std::move(newBoard);
         m_stackItr->move = move;
+        m_stackItr->piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+        m_stackItr->board = std::move(newBoard);
 
         m_ply++;
 
@@ -751,6 +788,7 @@ private:
     struct StackInfo {
         BitBoard board;
         movegen::Move move;
+        Piece piece; /* the piece that made the move - only valid if move is not null */
         Score eval;
     };
 

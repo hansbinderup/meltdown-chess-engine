@@ -8,21 +8,30 @@
 
 namespace search {
 
+/* scores of all history tables are bounded by [-s_maxHistory, s_maxHistory] */
+constexpr int32_t s_maxHistory { 16384 };
+
+/* history gravity: the closer the entry is to its bound the less it is affected
+ * this keeps the scores bounded while recent updates outweigh old ones */
+template<typename T>
+constexpr void applyHistoryBonus(T& entry, int32_t bonus)
+{
+    bonus = std::clamp(bonus, -s_maxHistory, s_maxHistory);
+
+    const int32_t value = entry;
+    entry = static_cast<T>(value + bonus - value * std::abs(bonus) / s_maxHistory);
+}
+
 /* butterfly history - indexed by [player][from][to]
  * quiet moves causing a beta cutoff are rewarded and the quiet moves searched
  * before it are penalized */
 class HistoryMoves {
 public:
-    /* scores are bounded by [-s_maxHistory, s_maxHistory] */
-    static constexpr int32_t s_maxHistory { 16384 };
-
     int32_t get(Player player, movegen::Move move) const
     {
         return m_historyMoves[player][move.fromPos()][move.toPos()];
     }
 
-    /* history gravity: the closer the entry is to its bound the less it is affected
-     * this keeps the scores bounded while recent updates outweigh old ones */
     void update(Player player, movegen::Move move, int32_t bonus)
     {
         /* only quiet moves */
@@ -30,10 +39,7 @@ public:
             return; // nothing to do
         }
 
-        bonus = std::clamp(bonus, -s_maxHistory, s_maxHistory);
-
-        int32_t& entry = m_historyMoves[player][move.fromPos()][move.toPos()];
-        entry += bonus - entry * std::abs(bonus) / s_maxHistory;
+        applyHistoryBonus(m_historyMoves[player][move.fromPos()][move.toPos()], bonus);
     }
 
     inline void addNodes(movegen::Move move, uint64_t nodes)
