@@ -39,11 +39,15 @@ public:
         const Score kpCorrection = getEntry<player>(board.kpHash);
         const Score materialCorrection = getEntry<player>(core::generateMaterialHash(board));
         const Score threatCorrection = getEntry<player>(threatKey);
+        const Score nonPawnCorrection
+            = getEntry(m_nonPawnTable[player][PlayerWhite], core::generateNonPawnHash<PlayerWhite>(board))
+            + getEntry(m_nonPawnTable[player][PlayerBlack], core::generateNonPawnHash<PlayerBlack>(board));
 
         const Score correction
             = kpCorrection * spsa::pawnCorrectionWeight
             + materialCorrection * spsa::materialCorrectionWeight
-            + threatCorrection * spsa::threatCorrectionWeight;
+            + threatCorrection * spsa::threatCorrectionWeight
+            + nonPawnCorrection * spsa::nonPawnCorrectionWeight;
 
         return correction / s_grain;
     }
@@ -57,6 +61,8 @@ public:
         updateEntry<player>(board.kpHash, score, eval, depth);
         updateEntry<player>(core::generateMaterialHash(board), score, eval, depth);
         updateEntry<player>(threatKey, score, eval, depth);
+        updateEntry(m_nonPawnTable[player][PlayerWhite], core::generateNonPawnHash<PlayerWhite>(board), score, eval, depth);
+        updateEntry(m_nonPawnTable[player][PlayerBlack], core::generateNonPawnHash<PlayerBlack>(board), score, eval, depth);
     }
 
     inline void update(const BitBoard& board, uint8_t depth, Score score, Score eval)
@@ -72,14 +78,26 @@ private:
     template<Player player>
     Score getEntry(uint64_t hash) const
     {
-        return m_table[player][hash & s_cacheMask] / s_grain;
+        return getEntry(m_table[player], hash);
     }
 
-    /* updates the correction entry using a weighted mix of current and new data */
     template<Player player>
     void updateEntry(uint64_t hash, Score bestScore, Score eval, uint8_t depth)
     {
-        Score& entry = m_table[player][hash & s_cacheMask];
+        updateEntry(m_table[player], hash, bestScore, eval, depth);
+    }
+
+    template<typename Table>
+    static Score getEntry(const Table& table, uint64_t hash)
+    {
+        return table[hash & s_cacheMask] / s_grain;
+    }
+
+    /* updates the correction entry using a weighted mix of current and new data */
+    template<typename Table>
+    static void updateEntry(Table& table, uint64_t hash, Score bestScore, Score eval, uint8_t depth)
+    {
+        Score& entry = table[hash & s_cacheMask];
 
         /* mix previous correction with new data:
          * - compute difference between best score and evaluation
@@ -120,6 +138,10 @@ private:
 
     using CorrectionHistoryEntry = std::array<Score, s_cacheSize>;
     std::array<CorrectionHistoryEntry, magic_enum::enum_count<Player>()> m_table {};
+
+    /* non-pawn corrections are kept in their own tables, indexed by [side to move][side of the pieces] */
+    using NonPawnEntries = std::array<CorrectionHistoryEntry, magic_enum::enum_count<Player>()>;
+    std::array<NonPawnEntries, magic_enum::enum_count<Player>()> m_nonPawnTable {};
 };
 
 }

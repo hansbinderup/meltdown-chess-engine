@@ -52,6 +52,7 @@
     TUNABLE(pawnCorrectionWeight, uint16_t, 404, 100, 500, 25)      \
     TUNABLE(materialCorrectionWeight, uint16_t, 526, 500, 1500, 50) \
     TUNABLE(threatCorrectionWeight, uint16_t, 580, 250, 1000, 25)   \
+    TUNABLE(nonPawnCorrectionWeight, uint16_t, 256, 100, 600, 25)   \
     TUNABLE(timeManIncFrac, uint16_t, 122, 1, 150, 5)               \
     TUNABLE(timeManBaseFrac, uint16_t, 42, 1, 150, 5)               \
     TUNABLE(timeManLimitFrac, uint16_t, 80, 1, 150, 5)              \

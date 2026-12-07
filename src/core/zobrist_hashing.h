@@ -138,6 +138,26 @@ static inline uint64_t generateKingPawnHash(const BitBoard& board)
     return hash;
 }
 
+/* hash of the non-pawn pieces (including king) of a single side */
+template<Player side>
+static inline uint64_t generateNonPawnHash(const BitBoard& board)
+{
+    constexpr auto nonPawnPieces = side == PlayerWhite
+        ? std::to_array<Piece>({ WhiteKnight, WhiteBishop, WhiteRook, WhiteQueen, WhiteKing })
+        : std::to_array<Piece>({ BlackKnight, BlackBishop, BlackRook, BlackQueen, BlackKing });
+
+    uint64_t hash = 0;
+    for (const auto pieceEnum : nonPawnPieces) {
+        uint64_t piece = board.pieces[pieceEnum];
+
+        utils::bitIterate(piece, [&](BoardPosition pos) {
+            hash ^= s_pieceHashTable[pieceEnum][pos];
+        });
+    }
+
+    return hash;
+}
+
 /* slightly more efficient way to generate material hash */
 static inline uint64_t generateMaterialHash(const BitBoard& board)
 {
