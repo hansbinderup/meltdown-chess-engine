@@ -9,6 +9,7 @@ unit_test_names = [
   'test_move_gen_hashing',
   'test_killer_moves',
   'test_history_moves',
+  'test_capture_history',
   'test_pv_table',
   'test_see_swap',
   'test_scoring',

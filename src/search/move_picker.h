@@ -22,7 +22,10 @@ enum MovePickerOffsets : int32_t {
     KillerMoveFirst = 100003,
     KillerMoveSecond = 100002,
     CounterMove = 100001,
-    BadPromotions = -10000,
+    /* noisy moves are split into good and bad by SEE and then ordered within each group */
+    GoodNoisy = 100000,
+    BadNoisy = -100000,
+    BadPromotions = -1000000,
 };
 
 enum PickerPhase {
@@ -234,9 +237,13 @@ private:
     {
         for (uint16_t i = 0; i < m_tail; i++) {
             if (m_moves[i].isCapture()) {
-                m_scores[i] = evaluation::SeeSwap::getCaptureScore(board, m_moves[i]);
+                /* SEE decides if the capture is good or bad - capture history refines the ordering */
+                const int32_t see = evaluation::SeeSwap::getCaptureScore(board, m_moves[i]);
+                const int32_t history = m_searchTables.getCaptureHistory(board, m_moves[i]);
+                m_scores[i] = (see >= 0 ? MovePickerOffsets::GoodNoisy : MovePickerOffsets::BadNoisy)
+                    + see + history / spsa::captureHistoryDivisor;
             } else if (m_moves[i].promotionType() == PromotionQueen) {
-                m_scores[i] = spsa::seeQueenValue;
+                m_scores[i] = MovePickerOffsets::GoodNoisy + spsa::seeQueenValue;
             } else if (m_moves[i].isPromotionMove()) {
                 m_scores[i] = MovePickerOffsets::BadPromotions;
             }

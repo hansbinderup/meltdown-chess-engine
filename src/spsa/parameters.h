@@ -70,7 +70,8 @@
     TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)         \
     TUNABLE(historyLmrDivisor, int32_t, 8192, 2048, 16384, 512)     \
     TUNABLE(historyPruneMargin, int32_t, 2048, 512, 8192, 256)      \
-    TUNABLE(historyPruneDepthLimit, uint8_t, 4, 1, 8, 1)
+    TUNABLE(historyPruneDepthLimit, uint8_t, 4, 1, 8, 1)            \
+    TUNABLE(captureHistoryDivisor, int32_t, 16, 4, 64, 4)
 
 #ifdef SPSA
 
