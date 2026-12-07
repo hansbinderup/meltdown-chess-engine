@@ -39,3 +39,16 @@ side) and the result is reported with pentanomial statistics.
 * `opening_book`: the included `8moves_v3.pgn` works, but an unbalanced book such as
   `UHO_Lichess_4852_v1.epd` (from the [Stockfish books](https://github.com/official-stockfish/books))
   resolves SPRT tests notably faster. EPD books are detected by their extension.
+
+### GitHub Actions
+
+The `SPRT` workflow runs the same test on a GitHub runner. Start it from the Actions tab (or
+`gh workflow run sprt.yml -f dev=<branch> -f base=main`) with:
+
+* `dev` / `base`: branches, tags or commits to test against each other.
+* `max_minutes`: the test is stopped after this many minutes (max 330), unless the SPRT is
+  concluded before.
+* `time_control`, `elo0` and `elo1`: same as in the config.
+
+The verdict and the last reported stats are shown in the run summary, and the results and games
+are uploaded as an artifact. Runners only have a few cores, so tests are slower than locally.
