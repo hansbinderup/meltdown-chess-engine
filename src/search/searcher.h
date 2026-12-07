@@ -405,6 +405,10 @@ public:
                     reduction += static_cast<int8_t>(!isImproving); /* reduce more when not improving */
                     reduction += static_cast<int8_t>(cutNode); /* reduce more when cut-node */
 
+                    /* reduce less for moves that have performed well, more for those that haven't */
+                    const int32_t history = getQuietHistory(board.player, move, m_stackItr->piece, continuationEntries);
+                    reduction -= static_cast<int8_t>(history / spsa::historyLmrDivisor);
+
                     /* NOTE: clamp as signed - a negative reduction must become 0, not wrap around */
                     reduction = static_cast<int8_t>(std::clamp<int>(reduction, 0, depth - 1));
                 }
@@ -526,6 +530,12 @@ private:
                 updateMove(quietsSearched[i], -bonus);
             }
         }
+    }
+
+    /* combined history score of a quiet move - butterfly and continuation history */
+    inline int32_t getQuietHistory(Player player, movegen::Move move, Piece piece, const ContinuationEntries& continuationEntries) const
+    {
+        return m_searchTables.getHistoryMove(player, move) + getContinuationScore(continuationEntries, piece, move.toPos());
     }
 
     /* continuation history entries for the moves 1 and 2 plies back
