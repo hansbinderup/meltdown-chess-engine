@@ -22,6 +22,15 @@ public:
         m_pvTable.reset();
     }
 
+    /* reset tables that only relate to the current search
+     * the history tables are kept, as they are still relevant for the following positions
+     * in the same game. history gravity ensures that old scores are outweighed over time */
+    inline void resetPosition()
+    {
+        m_killerMoves.reset();
+        m_pvTable.reset();
+    }
+
     inline bool isPvMove(movegen::Move move, uint8_t ply) const
     {
         return m_pvTable.isPvMove(move, ply);
