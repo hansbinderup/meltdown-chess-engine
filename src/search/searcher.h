@@ -405,7 +405,8 @@ public:
                     reduction += static_cast<int8_t>(!isImproving); /* reduce more when not improving */
                     reduction += static_cast<int8_t>(cutNode); /* reduce more when cut-node */
 
-                    reduction = std::clamp<uint8_t>(reduction, 0, depth - 1);
+                    /* NOTE: clamp as signed - a negative reduction must become 0, not wrap around */
+                    reduction = static_cast<int8_t>(std::clamp<int>(reduction, 0, depth - 1));
                 }
 
                 /* first try zero window search with reduced depth (best case scenario) */
