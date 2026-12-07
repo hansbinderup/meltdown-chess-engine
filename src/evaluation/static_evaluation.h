@@ -177,6 +177,7 @@ private:
         /* lone queen vs multiple minor/rook pieces → queen is often not strong
          * enough to fully convert → scale down evaluation */
         if (std::popcount(queens) == 1
+            && (queens & strongSide)
             && std::popcount(minorsAndRooks) > 1
             && minorsAndRooks == (weakSide & minorsAndRooks)) {
             return ScaleFactor::LoneQueen;
