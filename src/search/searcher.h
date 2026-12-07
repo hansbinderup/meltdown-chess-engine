@@ -221,6 +221,22 @@ public:
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
 
+        /* the tt score is the result of a search - if its bound shows the position is better
+         * (or worse) than the static evaluation, then it's a more accurate estimate to prune with
+         * NOTE: the stack keeps the static evaluation for improving and correction history */
+        Score eval = m_stackItr->eval;
+        if (!isChecked && ttProbe.has_value() && ttProbe->score != s_noScore) {
+            const Score ttScore = scoreRelative(ttProbe->score, m_ply);
+            const auto flag = ttProbe->info.flag();
+
+            if (!scoreIsMate(ttScore)
+                && (flag == core::TtExact
+                    || (flag == core::TtBeta && ttScore > eval)
+                    || (flag == core::TtAlpha && ttScore < eval))) {
+                eval = ttScore;
+            }
+        }
+
         /* improving heuristics -> have the position improved since our last position? */
         const bool isImproving = !isChecked && m_ply >= 2 && (m_stackItr - 2)->eval < m_stackItr->eval;
 
@@ -236,14 +252,14 @@ public:
                     const bool withinFutilityMargin = abs(beta - 1) > (s_minScore + spsa::rfpMargin);
                     const Score evalMargin = spsa::rfpEvaluationMargin * depth;
 
-                    if (withinFutilityMargin && (m_stackItr->eval - evalMargin) >= beta)
-                        return m_stackItr->eval - evalMargin;
+                    if (withinFutilityMargin && (eval - evalMargin) >= beta)
+                        return eval - evalMargin;
                 }
 
                 /* dangerous to repeat null search on a null search - skip it here */
                 if (!nullSearch) {
                     const Score nmpMargin = spsa::nmpBaseMargin + spsa::nmpMarginFactor * depth;
-                    if (m_stackItr->eval + nmpMargin >= beta && !isRoot && !board.hasZugzwangProneMaterial()) {
+                    if (eval + nmpMargin >= beta && !isRoot && !board.hasZugzwangProneMaterial()) {
                         if (const auto nullMoveScore = nullMovePruning(board, depth, beta, cutNode)) {
                             return nullMoveScore.value();
                         }
@@ -252,7 +268,7 @@ public:
 
                 /* https://www.chessprogramming.org/Razoring (Strelka) */
                 if (depth <= spsa::razorReductionLimit) {
-                    Score score = m_stackItr->eval + spsa::razorMarginShallow;
+                    Score score = eval + spsa::razorMarginShallow;
                     if (score < beta) {
                         if (depth == 1) {
                             Score newScore = quiesence<isPv>(board, alpha, beta);
@@ -342,7 +358,7 @@ public:
                     /* extended futility pruning (EFP)
                      * after searching a certain depth we can start pruning
                      * moves that will most likely not improve alpha (for now skip quiets) */
-                    if (lmrDepth <= spsa::efpDepthLimit && m_stackItr->eval + margin < alpha) {
+                    if (lmrDepth <= spsa::efpDepthLimit && eval + margin < alpha) {
                         picker.setSkipQuiets(true);
                     }
 
