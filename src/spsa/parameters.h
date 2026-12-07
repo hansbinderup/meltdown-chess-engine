@@ -59,7 +59,7 @@
     TUNABLE(timeManHardFrac, uint16_t, 456, 100, 500, 20)           \
     TUNABLE(timeManNodeFracBase, uint8_t, 140, 1, 200, 10)          \
     TUNABLE(timeManNodeFracMultiplier, uint8_t, 180, 1, 200, 10)    \
-    TUNABLE(timeManScoreMargin, uint8_t, 10, 1, 20, 1)              \
+    TUNABLE(timeManScoreTrendDivisor, uint16_t, 100, 25, 400, 25)   \
     TUNABLE(seePawnValue, int32_t, 120, 50, 200, 5)                 \
     TUNABLE(seeKnightValue, int32_t, 286, 200, 500, 10)             \
     TUNABLE(seeBishopValue, int32_t, 328, 200, 500, 10)             \
