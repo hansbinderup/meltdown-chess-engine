@@ -39,7 +39,7 @@ jobs:
     with:
       dev: ${{ inputs.dev }}
       base: ${{ inputs.base }}
-      max_minutes: ${{ inputs.max_minutes }}
+      max_minutes: ${{ fromJSON(inputs.max_minutes) }}
       time_control: ${{ inputs.time_control }}
       elo0: ${{ inputs.elo0 }}
       elo1: ${{ inputs.elo1 }}
