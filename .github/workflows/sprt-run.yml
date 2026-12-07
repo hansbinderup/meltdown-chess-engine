@@ -1,0 +1,199 @@
+name: SPRT run
+
+# reusable workflow running a fastchess SPRT between two refs
+# used by the manual SPRT workflow (sprt.yml) and the PR command (sprt-pr.yml)
+on:
+  workflow_call:
+    inputs:
+      dev:
+        description: 'Dev engine (branch, tag or commit)'
+        required: true
+        type: string
+      base:
+        description: 'Base engine (branch, tag or commit)'
+        required: true
+        type: string
+      max_minutes:
+        description: 'Max minutes to run the SPRT (1-330) - stopped early if the SPRT is concluded'
+        required: true
+        type: number
+      time_control:
+        description: 'Time control'
+        required: true
+        type: string
+      elo0:
+        description: 'SPRT elo0'
+        required: true
+        type: string
+      elo1:
+        description: 'SPRT elo1'
+        required: true
+        type: string
+    outputs:
+      verdict:
+        description: 'Verdict of the SPRT'
+        value: ${{ jobs.sprt.outputs.verdict }}
+      report:
+        description: 'Result block in OpenBench style'
+        value: ${{ jobs.sprt.outputs.report }}
+
+env:
+  FASTCHESS_VERSION: v1.8.3-alpha
+  JQ_VERSION: 1.8.1
+
+jobs:
+  sprt:
+    name: SPRT ${{ inputs.dev }} vs ${{ inputs.base }}
+    runs-on: ubuntu-latest
+    # max_minutes is capped at 330 - leaves time for setup and builds
+    timeout-minutes: 360
+    outputs:
+      verdict: ${{ steps.summary.outputs.verdict }}
+      report: ${{ steps.summary.outputs.report }}
+    container:
+      image: hansbinderup/meson-gcc:1.3
+      options: --user root
+    env:
+      # pass inputs through env - never expand them directly in scripts
+      DEV_REF: ${{ inputs.dev }}
+      BASE_REF: ${{ inputs.base }}
+      MAX_MINUTES: ${{ inputs.max_minutes }}
+      TIME_CONTROL: ${{ inputs.time_control }}
+      ELO0: ${{ inputs.elo0 }}
+      ELO1: ${{ inputs.elo1 }}
+    steps:
+    - name: Checkout dev
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.dev }}
+        fetch-depth: 0
+    - name: Safe directory
+      run: git config --global --add safe.directory '*'
+    - name: Install dependencies
+      run: |
+        # use the static jq release - installing it with pacman needs a newer
+        # keyring and glibc than the image ships (partial upgrade)
+        curl -fsSL -o /usr/local/bin/jq \
+            "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+        chmod +x /usr/local/bin/jq
+        jq --version
+    - name: Cache fastchess
+      id: cache-fastchess
+      uses: actions/cache@v4
+      with:
+        path: .fastchess/fastchess
+        key: fastchess-${{ env.FASTCHESS_VERSION }}
+    - name: Build fastchess
+      if: steps.cache-fastchess.outputs.cache-hit != 'true'
+      run: |
+        git clone --depth 1 --branch "$FASTCHESS_VERSION" https://github.com/Disservin/fastchess.git .fastchess-src
+        make -C .fastchess-src -j"$(nproc)" build=release
+        mkdir -p .fastchess
+        cp .fastchess-src/fastchess .fastchess/fastchess
+        rm -rf .fastchess-src
+    - name: Build engines
+      shell: bash
+      run: |
+        # prefer remote branches, as only the checked out branch exists locally
+        if git rev-parse --verify --quiet "origin/$BASE_REF" > /dev/null; then
+            BASE_REF="origin/$BASE_REF"
+        fi
+
+        tests/fastchess/build-engines.sh "$BASE_REF"
+    - name: Configure
+      shell: bash
+      run: |
+        # leave a core for fastchess itself
+        CONCURRENCY=$(( $(nproc) > 1 ? $(nproc) - 1 : 1 ))
+
+        jq --argjson concurrency "$CONCURRENCY" \
+           --arg tc "$TIME_CONTROL" \
+           --argjson elo0 "$ELO0" \
+           --argjson elo1 "$ELO1" \
+           '.tournament.concurrency = $concurrency
+            | .tournament.time_control = $tc
+            | .sprt.elo0 = $elo0
+            | .sprt.elo1 = $elo1' \
+           tests/fastchess/config.json.example > tests/fastchess/config.json
+
+        cat tests/fastchess/config.json
+    - name: Run SPRT
+      shell: bash
+      run: |
+        MINUTES=$(( MAX_MINUTES < 1 ? 1 : (MAX_MINUTES > 330 ? 330 : MAX_MINUTES) ))
+        echo "Running SPRT for max $MINUTES minutes"
+
+        # interrupt fastchess when the time is up - it writes the final results before exiting
+        STATUS=0
+        timeout --signal=INT --kill-after=120 "${MINUTES}m" \
+            env FASTCHESS="$PWD/.fastchess/fastchess" tests/fastchess/run-sprt.sh || STATUS=$?
+
+        # 124: stopped by timeout - not an error
+        if [[ $STATUS -ne 0 && $STATUS -ne 124 ]]; then
+            echo "SPRT failed with status $STATUS"
+            exit $STATUS
+        fi
+    - name: Summary
+      id: summary
+      if: success() || failure()
+      shell: bash
+      run: |
+        # ls fails when there are no results - don't let pipefail abort the step
+        RESULTS=$(ls -t tests/fastchess/outputs/results_*.txt 2> /dev/null | head -n1 || true)
+        if [[ -z "$RESULTS" ]]; then
+            echo "No results found" >> "$GITHUB_STEP_SUMMARY"
+            echo "verdict=No results found" >> "$GITHUB_OUTPUT"
+            exit 0
+        fi
+
+        if grep -q "H1 was accepted" "$RESULTS"; then
+            VERDICT="✅ Passed - H1 accepted"
+        elif grep -q "H0 was accepted" "$RESULTS"; then
+            VERDICT="❌ Failed - H0 accepted"
+        else
+            VERDICT="⏱️ Inconclusive - time limit reached"
+        fi
+
+        # same format as OpenBench results - built from the last stats block reported by fastchess
+        # (fastchess doesn't report the stats again if interrupted)
+        last() {
+            grep -E "^$1" "$RESULTS" | tail -n1 || true
+        }
+
+        ELO=$(last "Elo:" | sed -E 's/^Elo: ([^ ]+) \+\/- ([^,]+),.*/\1 +- \2 (95%)/')
+        LLR=$(last "LLR:" | sed -E 's/^LLR: //')
+        GAMES=$(last "Games:" | sed -E 's/^Games: ([0-9]+), Wins: ([0-9]+), Losses: ([0-9]+), Draws: ([0-9]+).*/N: \1 W: \2 L: \3 D: \4/')
+        PENTA=$(last "Ptnml" | sed -E 's/^Ptnml\(0-2\): (\[[^]]*\]).*/\1/')
+        OPTIONS=$(jq -r '.each.options | join(" ")' tests/fastchess/config.json)
+
+        REPORT=$(printf '%s\n' \
+            "Elo   | ${ELO:-n/a}" \
+            "SPRT  | $TIME_CONTROL $OPTIONS" \
+            "LLR   | ${LLR:-n/a}" \
+            "Games | ${GAMES:-n/a}" \
+            "Penta | ${PENTA:-n/a}")
+
+        {
+            echo "verdict=$VERDICT"
+            echo "report<<REPORT_EOF"
+            echo "$REPORT"
+            echo "REPORT_EOF"
+        } >> "$GITHUB_OUTPUT"
+
+        {
+            echo "# SPRT: \`$DEV_REF\` vs \`$BASE_REF\`"
+            echo
+            echo "**$VERDICT**"
+            echo
+            echo "Time control: \`$TIME_CONTROL\`, bounds: \`[$ELO0, $ELO1]\`, max minutes: \`$MAX_MINUTES\`"
+            echo
+            echo '```'
+            echo "$REPORT"
+            echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Upload results
+      if: success() || failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: sprt-results
+        path: tests/fastchess/outputs/

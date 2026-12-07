@@ -1,0 +1,160 @@
+name: SPRT PR command
+
+# comment `/sprt` on a pull request to run an SPRT of the PR (dev) against its base branch (base)
+# options (all optional): /sprt tc=8+0.08 bounds=0,5 minutes=60
+# the result is posted as a comment on the pull request
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  parse:
+    name: Parse command
+    # only pull request comments starting with /sprt - from users with write access
+    if: >-
+      github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '/sprt')
+      && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    outputs:
+      dev: ${{ steps.parse.outputs.dev }}
+      base: ${{ steps.parse.outputs.base }}
+      time_control: ${{ steps.parse.outputs.time_control }}
+      elo0: ${{ steps.parse.outputs.elo0 }}
+      elo1: ${{ steps.parse.outputs.elo1 }}
+      max_minutes: ${{ steps.parse.outputs.max_minutes }}
+    env:
+      # pass event data through env - never expand it directly in scripts
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+    steps:
+    - name: Acknowledge command
+      run: gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes > /dev/null
+    - name: Parse command
+      id: parse
+      shell: bash
+      run: |
+        fail() {
+            {
+                echo "⚠️ $1"
+                echo
+                echo 'Usage: `/sprt [tc=8+0.08] [bounds=0,5] [minutes=60]`'
+            } > comment.md
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment.md
+            exit 1
+        }
+
+        # defaults
+        TIME_CONTROL="8+0.08"
+        ELO0="0"
+        ELO1="5"
+        MAX_MINUTES="60"
+
+        # only the first line is the command
+        read -r -a ARGS <<< "$(head -n1 <<< "$COMMENT_BODY")"
+        if [[ "${ARGS[0]}" != "/sprt" ]]; then
+            echo "Not an sprt command - ignoring"
+            exit 0
+        fi
+
+        for arg in "${ARGS[@]:1}"; do
+            case "$arg" in
+                tc=*)
+                    TIME_CONTROL="${arg#tc=}"
+                    [[ "$TIME_CONTROL" =~ ^[0-9]+(\.[0-9]+)?(\+[0-9]+(\.[0-9]+)?)?$ ]] || fail "Invalid time control: \`$TIME_CONTROL\`"
+                    ;;
+                bounds=*)
+                    BOUNDS="${arg#bounds=}"
+                    [[ "$BOUNDS" =~ ^(-?[0-9]+(\.[0-9]+)?),(-?[0-9]+(\.[0-9]+)?)$ ]] || fail "Invalid bounds: \`$BOUNDS\`"
+                    ELO0="${BASH_REMATCH[1]}"
+                    ELO1="${BASH_REMATCH[3]}"
+                    ;;
+                minutes=*)
+                    MAX_MINUTES="${arg#minutes=}"
+                    [[ "$MAX_MINUTES" =~ ^[0-9]+$ ]] || fail "Invalid minutes: \`$MAX_MINUTES\`"
+                    ;;
+                *)
+                    fail "Unknown option: \`$arg\`"
+                    ;;
+            esac
+        done
+
+        PR=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json headRefName,baseRefName,isCrossRepository)
+        if [[ "$(jq -r '.isCrossRepository' <<< "$PR")" == "true" ]]; then
+            fail "Pull requests from forks are not supported"
+        fi
+
+        {
+            echo "dev=$(jq -r '.headRefName' <<< "$PR")"
+            echo "base=$(jq -r '.baseRefName' <<< "$PR")"
+            echo "time_control=$TIME_CONTROL"
+            echo "elo0=$ELO0"
+            echo "elo1=$ELO1"
+            echo "max_minutes=$MAX_MINUTES"
+        } >> "$GITHUB_OUTPUT"
+
+  sprt:
+    needs: parse
+    if: needs.parse.outputs.dev != ''
+    uses: ./.github/workflows/sprt-run.yml
+    with:
+      dev: ${{ needs.parse.outputs.dev }}
+      base: ${{ needs.parse.outputs.base }}
+      max_minutes: ${{ fromJSON(needs.parse.outputs.max_minutes) }}
+      time_control: ${{ needs.parse.outputs.time_control }}
+      elo0: ${{ needs.parse.outputs.elo0 }}
+      elo1: ${{ needs.parse.outputs.elo1 }}
+
+  report:
+    name: Report result
+    needs: [parse, sprt]
+    # report whenever an sprt was started - also if it failed or was cancelled
+    if: always() && needs.parse.result == 'success' && needs.parse.outputs.dev != ''
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      DEV_REF: ${{ needs.parse.outputs.dev }}
+      BASE_REF: ${{ needs.parse.outputs.base }}
+      TIME_CONTROL: ${{ needs.parse.outputs.time_control }}
+      ELO0: ${{ needs.parse.outputs.elo0 }}
+      ELO1: ${{ needs.parse.outputs.elo1 }}
+      MAX_MINUTES: ${{ needs.parse.outputs.max_minutes }}
+      SPRT_RESULT: ${{ needs.sprt.result }}
+      VERDICT: ${{ needs.sprt.outputs.verdict }}
+      REPORT: ${{ needs.sprt.outputs.report }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+    - name: Comment result
+      shell: bash
+      run: |
+        if [[ "$SPRT_RESULT" == "cancelled" ]]; then
+            VERDICT="🛑 Cancelled"
+        elif [[ -z "$VERDICT" || -z "$REPORT" ]]; then
+            VERDICT="⚠️ SPRT failed - see the run for details"
+        fi
+
+        {
+            echo "### SPRT \`$DEV_REF\` vs \`$BASE_REF\`"
+            echo
+            echo "**$VERDICT**"
+            echo
+            if [[ -n "$REPORT" ]]; then
+                echo '```'
+                echo "$REPORT"
+                echo '```'
+                echo
+            fi
+            echo "Bounds: \`[$ELO0, $ELO1]\`, max minutes: \`$MAX_MINUTES\` - [run]($RUN_URL)"
+        } > comment.md
+
+        gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment.md
