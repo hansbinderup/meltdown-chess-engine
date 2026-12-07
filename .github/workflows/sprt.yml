@@ -35,6 +35,7 @@ on:
 
 env:
   FASTCHESS_VERSION: v1.8.3-alpha
+  JQ_VERSION: 1.8.1
 
 jobs:
   sprt:
@@ -62,7 +63,13 @@ jobs:
     - name: Safe directory
       run: git config --global --add safe.directory '*'
     - name: Install dependencies
-      run: pacman -Sy --noconfirm jq
+      run: |
+        # use the static jq release - installing it with pacman needs a newer
+        # keyring and glibc than the image ships (partial upgrade)
+        curl -fsSL -o /usr/local/bin/jq \
+            "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/jq-linux-amd64"
+        chmod +x /usr/local/bin/jq
+        jq --version
     - name: Cache fastchess
       id: cache-fastchess
       uses: actions/cache@v4
@@ -123,7 +130,8 @@ jobs:
       if: success() || failure()
       shell: bash
       run: |
-        RESULTS=$(ls -t tests/fastchess/outputs/results_*.txt 2> /dev/null | head -n1)
+        # ls fails when there are no results - don't let pipefail abort the step
+        RESULTS=$(ls -t tests/fastchess/outputs/results_*.txt 2> /dev/null | head -n1 || true)
         if [[ -z "$RESULTS" ]]; then
             echo "No results found" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -138,7 +146,8 @@ jobs:
         fi
 
         # last stats block reported by fastchess (not reported again if interrupted)
-        STATS=$(grep -E "^(Elo|LLR|Games|Ptnml)" "$RESULTS" | tail -n4)
+        STATS=$(grep -E "^(Elo|LLR|Games|Ptnml)" "$RESULTS" | tail -n4 || true)
+        STATS=${STATS:-No stats reported yet}
 
         {
             echo "# SPRT: \`$DEV_REF\` vs \`$BASE_REF\`"
