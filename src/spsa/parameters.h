@@ -67,7 +67,11 @@
     TUNABLE(seeQueenValue, int32_t, 866, 750, 1150, 10)             \
     TUNABLE(historyBonusMargin, int32_t, 170, 50, 400, 20)          \
     TUNABLE(historyBonusBase, int32_t, 50, 0, 300, 20)              \
-    TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)
+    TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)         \
+    TUNABLE(seDepthLimit, uint8_t, 7, 4, 12, 1)                     \
+    TUNABLE(seMargin, Score, 2, 1, 6, 1)                            \
+    TUNABLE(seDoubleMargin, Score, 20, 0, 60, 5)                    \
+    TUNABLE(seDoubleLimit, uint8_t, 6, 0, 12, 1)
 
 #ifdef SPSA
 
