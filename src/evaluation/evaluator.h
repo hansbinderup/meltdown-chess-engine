@@ -303,6 +303,17 @@ private:
 
                 /* search was aborted (time is up or main search is done) - the result is incomplete */
                 if (Searcher::isSearchStoppedGlobally() || TimeManager::hasTimedOut()) {
+                    /* the unfinished search might already have found a better root move - only fully
+                     * searched moves can become the best root move, so it's safe to use */
+                    if (isMain) {
+                        if (const auto rootBestMove = searcher.getRootBestMove()) {
+                            if (rootBestMove.value() != bestMove) {
+                                m_ponderMove = searcher.getPonderMove();
+                            }
+                            return rootBestMove.value();
+                        }
+                    }
+
                     return bestMove;
                 }
 
