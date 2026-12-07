@@ -106,6 +106,7 @@ private:
             .pawnAttacks { attackgen::getPawnAttacks<PlayerWhite>(board), attackgen::getPawnAttacks<PlayerBlack>(board) },
             .kingZone { attackgen::getKingAttacks<PlayerWhite>(board), attackgen::getKingAttacks<PlayerBlack>(board) },
             .attacksToKingZone { 0, 0 },
+            .kingZoneAttacksByPiece {},
             .pieceAttacks {},
             .threats { 0, 0 },
             .attacked { 0, 0 },
@@ -114,6 +115,9 @@ private:
 
         ctx.attacksToKingZone[PlayerWhite] += std::popcount(ctx.kingZone[PlayerWhite] & ctx.pawnAttacks[PlayerBlack]);
         ctx.attacksToKingZone[PlayerBlack] += std::popcount(ctx.kingZone[PlayerBlack] & ctx.pawnAttacks[PlayerWhite]);
+
+        ctx.kingZoneAttacksByPiece[PlayerWhite][Pawn] = std::popcount(ctx.kingZone[PlayerBlack] & ctx.pawnAttacks[PlayerWhite]);
+        ctx.kingZoneAttacksByPiece[PlayerBlack][Pawn] = std::popcount(ctx.kingZone[PlayerWhite] & ctx.pawnAttacks[PlayerBlack]);
 
         ctx.pieceAttacks[PlayerWhite][Pawn] = ctx.pawnAttacks[PlayerWhite];
         ctx.pieceAttacks[PlayerBlack][Pawn] = ctx.pawnAttacks[PlayerBlack];
