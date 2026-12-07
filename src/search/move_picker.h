@@ -41,12 +41,13 @@ enum PickerPhase {
 template<movegen::MoveType moveType>
 class MovePicker {
 public:
-    MovePicker(SearchTables& searchTables, uint8_t ply, PickerPhase phase, std::optional<movegen::Move> ttMove = std::nullopt, std::optional<movegen::Move> prevMove = std::nullopt)
+    MovePicker(SearchTables& searchTables, uint8_t ply, PickerPhase phase, std::optional<movegen::Move> ttMove = std::nullopt, std::optional<movegen::Move> prevMove = std::nullopt, ContinuationEntries continuationEntries = {})
         : m_searchTables(searchTables)
         , m_ply(ply)
         , m_phase(phase)
         , m_ttMove(ttMove)
         , m_prevMove(prevMove)
+        , m_continuationEntries(continuationEntries)
     {
         if constexpr (moveType == movegen::MoveCapture || moveType == movegen::MoveNoisy) {
             m_skipQuiets = true;
@@ -144,7 +145,7 @@ public:
                 return pickNextMove<player>(board);
             }
 
-            generateQuietScores<player>();
+            generateQuietScores<player>(board);
 
             m_phase = PickerPhase::QuietMove;
 
@@ -276,7 +277,7 @@ private:
 
     // TODO template over bool hasCounter, to avoid redundant check?
     template<Player player>
-    void generateQuietScores()
+    void generateQuietScores(const BitBoard& board)
     {
         const auto killerMoves = m_searchTables.getKillerMove(m_ply);
 
@@ -291,7 +292,9 @@ private:
             } else if (m_prevMove && m_moves[i] == m_searchTables.getCounterMove(m_prevMove.value())) {
                 m_scores[i] = MovePickerOffsets::CounterMove;
             } else {
-                m_scores[i] = m_searchTables.getHistoryMove(player, m_moves[i]);
+                const auto piece = board.getAttackerAtSquare<player>(m_moves[i].fromSquare()).value();
+                m_scores[i] = m_searchTables.getHistoryMove(player, m_moves[i])
+                    + getContinuationScore(m_continuationEntries, piece, m_moves[i].toPos());
             }
         }
     }
@@ -321,6 +324,7 @@ private:
     PickerPhase m_phase { PickerPhase::TtMove };
     std::optional<movegen::Move> m_ttMove { std::nullopt };
     std::optional<movegen::Move> m_prevMove { std::nullopt };
+    ContinuationEntries m_continuationEntries {};
     bool m_skipQuiets { false };
 
     movegen::ValidMoves m_moves {};
