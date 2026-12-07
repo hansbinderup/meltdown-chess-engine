@@ -505,8 +505,10 @@ static inline TermScore getChecksScore(const BitBoard& board, TermContext& ctx)
     const uint64_t unsafeMask = ctx.threats[opponent];
     const uint64_t safeMask = ~unsafeMask;
 
-    /* pawns are little more complicated - attack mask doesn't include pushed pawns */
-    const uint64_t ourPawnsPushed = utils::pushForward<player>(board.pieces[ourPawns]);
+    /* pawns are little more complicated - they can only move to an attacked square by capturing
+     * and the attack mask doesn't include pushed pawns, which can only be pushed to empty squares */
+    const uint64_t ourPawnsPushed = utils::pushForward<player>(board.pieces[ourPawns]) & ~occupation;
+    const uint64_t ourPawnCaptures = ctx.pieceAttacks[player][Pawn] & board.occupation[opponent];
 
     /* fetch king's position and compute each piece attack from there */
     const BoardPosition theirKingPos = utils::lsbToPosition(board.pieces[theirKing]);
@@ -517,7 +519,7 @@ static inline TermScore getChecksScore(const BitBoard& board, TermContext& ctx)
     const uint64_t kingQueenMoves = kingBishopMoves | kingRookMoves;
 
     /* calculate how many moves each piece has that can cause a check */
-    const uint64_t pawnChecks = (ctx.pieceAttacks[player][Pawn] | ourPawnsPushed) & kingPawnMoves;
+    const uint64_t pawnChecks = (ourPawnCaptures | ourPawnsPushed) & kingPawnMoves;
     const uint64_t knightChecks = ctx.pieceAttacks[player][Knight] & kingKnightMoves;
     const uint64_t bishopChecks = ctx.pieceAttacks[player][Bishop] & kingBishopMoves;
     const uint64_t rookChecks = ctx.pieceAttacks[player][Rook] & kingRookMoves;
