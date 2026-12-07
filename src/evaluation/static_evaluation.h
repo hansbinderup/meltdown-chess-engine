@@ -104,6 +104,7 @@ private:
             .attacksToKingZone { 0, 0 },
             .pieceAttacks {},
             .threats { 0, 0 },
+            .attacked { 0, 0 },
             .passedPawns { 0, 0 },
         };
 
@@ -115,6 +116,10 @@ private:
 
         ctx.threats[PlayerWhite] |= ctx.pawnAttacks[PlayerWhite];
         ctx.threats[PlayerBlack] |= ctx.pawnAttacks[PlayerBlack];
+
+        /* pawn and king attacks are already full attack masks (including defended pieces) */
+        ctx.attacked[PlayerWhite] = ctx.pawnAttacks[PlayerWhite] | ctx.kingZone[PlayerWhite];
+        ctx.attacked[PlayerBlack] = ctx.pawnAttacks[PlayerBlack] | ctx.kingZone[PlayerBlack];
 
         return ctx;
     }

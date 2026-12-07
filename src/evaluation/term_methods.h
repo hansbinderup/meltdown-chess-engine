@@ -71,6 +71,10 @@ struct TermContext {
     /* all accumulated attacks -> threats from a given player */
     std::array<uint64_t, magic_enum::enum_count<Player>()> threats;
 
+    /* all attacked squares including squares occupied by the player's own pieces
+     * ie. threats + defended pieces */
+    std::array<uint64_t, magic_enum::enum_count<Player>()> attacked;
+
     /* squares of all passed pawns -> used to compute free and protected pawns */
     std::array<uint64_t, magic_enum::enum_count<Player>()> passedPawns;
 };
@@ -230,7 +234,8 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx, 
     ADD_SCORE_MULTI(knightShelterBonus, std::popcount(pawnShelters));
 
     utils::bitIterate(knights, [&](BoardPosition pos) {
-        const uint64_t moves = movegen::getKnightMoves(pos) & ~board.occupation[player];
+        const uint64_t attacks = movegen::getKnightMoves(pos);
+        const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         phaseScore += s_piecePhaseValues[Knight];
@@ -245,6 +250,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx, 
         ctx.attacksToKingZone[opponent] += std::popcount(moves & ctx.kingZone[opponent]);
         ctx.pieceAttacks[player][Knight] |= moves;
         ctx.threats[player] |= moves;
+        ctx.attacked[player] |= attacks;
 
         if (!(core::s_outpostSquareMaskTable[player][pos] & theirPawns) && square & core::s_outpostRankMaskTable[player]) {
             const bool isOutside = square & (s_aFileMask | s_hFileMask);
@@ -284,7 +290,8 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx, 
         ADD_SCORE(bishopPairScore)
 
     utils::bitIterate(bishops, [&](BoardPosition pos) {
-        const uint64_t moves = movegen::getBishopMoves(pos, board.occupation[Both]) & ~board.occupation[player];
+        const uint64_t attacks = movegen::getBishopMoves(pos, board.occupation[Both]);
+        const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         phaseScore += s_piecePhaseValues[Bishop];
@@ -308,6 +315,7 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx, 
         ctx.attacksToKingZone[opponent] += std::popcount(moves & ctx.kingZone[opponent]);
         ctx.pieceAttacks[player][Bishop] |= moves;
         ctx.threats[player] |= moves;
+        ctx.attacked[player] |= attacks;
 
         if (!(core::s_outpostSquareMaskTable[player][pos] & theirPawns) && square & core::s_outpostRankMaskTable[player]) {
             const bool isOutside = square & (s_aFileMask | s_hFileMask);
@@ -342,7 +350,8 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx, ui
 
     utils::bitIterate(rooks, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
-        const uint64_t moves = movegen::getRookMoves(pos, board.occupation[Both]) & ~board.occupation[player];
+        const uint64_t attacks = movegen::getRookMoves(pos, board.occupation[Both]);
+        const uint64_t moves = attacks & ~board.occupation[player];
 
         phaseScore += s_piecePhaseValues[Rook];
         ADD_SCORE_INDEXED(pieceValues, Rook);
@@ -356,6 +365,7 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx, ui
         ctx.attacksToKingZone[opponent] += std::popcount(moves & ctx.kingZone[opponent]);
         ctx.pieceAttacks[player][Rook] |= moves;
         ctx.threats[player] |= moves;
+        ctx.attacked[player] |= attacks;
 
         if (((ourPawns | theirPawns) & core::s_fileMaskTable[pos]) == 0)
             ADD_SCORE(rookOpenFileBonus);
@@ -390,9 +400,9 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx, u
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
     utils::bitIterate(queens, [&](BoardPosition pos) {
-        const uint64_t moves
-            = (movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]))
-            & ~board.occupation[player];
+        const uint64_t attacks
+            = movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]);
+        const uint64_t moves = attacks & ~board.occupation[player];
 
         phaseScore += s_piecePhaseValues[Queen];
         ADD_SCORE_INDEXED(pieceValues, Queen);
@@ -417,6 +427,7 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx, u
         ctx.attacksToKingZone[opponent] += std::popcount(moves & ctx.kingZone[opponent]);
         ctx.pieceAttacks[player][Queen] |= moves;
         ctx.threats[player] |= moves;
+        ctx.attacked[player] |= attacks;
     });
 
     return score;
@@ -502,7 +513,8 @@ static inline TermScore getChecksScore(const BitBoard& board, TermContext& ctx)
     constexpr Piece ourPawns = player == PlayerWhite ? WhitePawn : BlackPawn;
 
     const uint64_t occupation = board.occupation[Both];
-    const uint64_t unsafeMask = ctx.threats[opponent];
+    /* NOTE: use all attacked squares - capturing a defended piece with check is not safe */
+    const uint64_t unsafeMask = ctx.attacked[opponent];
     const uint64_t safeMask = ~unsafeMask;
 
     /* pawns are little more complicated - they can only move to an attacked square by capturing
