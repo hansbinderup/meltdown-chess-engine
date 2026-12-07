@@ -253,9 +253,16 @@ constexpr BitBoard performMove(const BitBoard& board, movegen::Move move)
         hashEnpessant(board.enPessant.value(), newBoard.hash);
     }
 
+    /* only set en passant if it can actually be captured - otherwise identical positions
+     * would have different hashes (missed repetitions and transpositions) */
     if (move.isDoublePush()) {
-        newBoard.enPessant = enpessantCapturePosition<player>(toPos);
-        hashEnpessant(newBoard.enPessant.value(), newBoard.hash);
+        constexpr Piece opponentPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
+        const auto enpessant = enpessantCapturePosition<player>(toPos);
+
+        if (canCaptureEnpessant(player, enpessant, newBoard.pieces[opponentPawn])) {
+            newBoard.enPessant = enpessant;
+            hashEnpessant(enpessant, newBoard.hash);
+        }
     }
 
     newBoard.updateOccupation();

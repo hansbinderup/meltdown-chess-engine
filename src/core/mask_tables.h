@@ -250,6 +250,14 @@ constexpr std::array<uint64_t, magic_enum::enum_count<Player>()> s_outpostRankMa
     s_row3Mask | s_row4Mask | s_row5Mask,
 };
 
+/* true if any of the capturing pawns can capture on the en passant square
+ * pusher is the player that made the double push
+ * the squares attacking the en passant square are the squares a pusher pawn would attack from it */
+constexpr bool canCaptureEnpessant(Player pusher, BoardPosition enpessant, uint64_t capturingPawns)
+{
+    return (s_pawnAttackMaskTable[pusher][enpessant] & capturingPawns) != 0;
+}
+
 }
 
 }
