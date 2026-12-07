@@ -75,7 +75,11 @@ public:
         m_phase = std::min(m_phase, s_middleGamePhase);
 
         const uint8_t scaleFactor = computeEgScaleFactor(board, score);
-        const Score evaluation = score.phaseScore(m_phase, scaleFactor);
+        const Score phasedScore = score.phaseScore(m_phase, scaleFactor);
+
+        /* scale towards a draw as we approach the fifty move rule - helps making progress
+         * when winning and recognizing shuffling positions as drawish */
+        const Score evaluation = phasedScore * (200 - std::min<int>(board.halfMoves, 100)) / 200;
 
         return board.player == PlayerWhite ? evaluation : -evaluation;
     }
