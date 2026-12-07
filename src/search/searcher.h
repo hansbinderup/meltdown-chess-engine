@@ -359,6 +359,17 @@ public:
                     if (depth <= spsa::lmpDepthLimit && movesSearched >= lmpMaxMoves) {
                         picker.setSkipQuiets(true);
                     }
+
+                    /* history pruning
+                     * skip quiet moves at low depth that have consistently failed to perform */
+                    if (move.isQuietMove() && depth <= spsa::historyPruneDepthLimit) {
+                        const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+                        const int32_t history = getQuietHistory(board.player, move, piece, continuationEntries);
+
+                        if (history < -spsa::historyPruneMargin * depth) {
+                            continue;
+                        }
+                    }
                 }
             }
 
