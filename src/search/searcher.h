@@ -313,6 +313,28 @@ public:
             }
         }
 
+        /* ProbCut: https://www.chessprogramming.org/ProbCut
+         * if a good capture beats beta by a margin at a reduced depth, then a full
+         * depth search would most likely beat beta as well - so cut off early
+         * skip it if the tt entry already shows that the position doesn't beat the margin */
+        if constexpr (!isPv) {
+            /* NOTE: only valid if beta is not a mate or infinite score - see conditions below */
+            const Score probcutBeta = beta + spsa::probcutMargin;
+            const bool ttBelowProbcutBeta = ttProbe.has_value()
+                && ttProbe->score != s_noScore
+                && ttProbe->depth + 3 >= depth
+                && scoreRelative(ttProbe->score, m_ply) < probcutBeta;
+
+            if (!isChecked
+                && depth >= spsa::probcutDepthLimit
+                && std::abs(beta) < s_mateScore /* also excludes the infinite window - avoids overflow */
+                && !ttBelowProbcutBeta) {
+                if (const auto probcutScore = probcut(board, depth, probcutBeta, ttMove, cutNode, ttPv, correction)) {
+                    return probcutScore.value();
+                }
+            }
+        }
+
         /* entries for the TT */
         core::TtFlag ttFlag = core::TtAlpha;
         movegen::Move bestMove {};
@@ -601,6 +623,47 @@ private:
 
         core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, 0, m_ply, ttFlag);
         return bestScore;
+    }
+
+    /* searches the good captures - first with a qsearch and then with a reduced search
+     * returns the score if a capture beats probcutBeta */
+    std::optional<Score> probcut(const BitBoard& board, uint8_t depth, Score probcutBeta, std::optional<movegen::Move> ttMove, bool cutNode, bool ttPv, Score correction)
+    {
+        /* the static exchange must make up for the distance between eval and probcutBeta */
+        const Score seeMargin = probcutBeta - m_stackItr->eval;
+        const uint8_t probcutDepth = depth - std::min(depth, spsa::probcutReduction);
+
+        /* noisy picker auto prunes bad noisy */
+        MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+        while (const auto moveOpt = picker.pickNextMove(board)) {
+            const auto move = moveOpt.value();
+
+            if (!evaluation::SeeSwap::isGreaterThanMargin(board, move, seeMargin)) {
+                continue;
+            }
+
+            if (!makeMove(board, move)) {
+                continue;
+            }
+
+            /* verify with a cheap qsearch first, before the reduced search */
+            Score score = -quiesence<false>(m_stackItr->board, -probcutBeta, -probcutBeta + 1);
+            if (score >= probcutBeta && probcutDepth > 0) {
+                score = -zeroWindow(probcutDepth, m_stackItr->board, -probcutBeta + 1, !cutNode);
+            }
+
+            undoMove();
+
+            if (isSearchStopped())
+                return s_minScore;
+
+            if (score >= probcutBeta) {
+                core::TranspositionTable::writeEntry(m_stackItr->board.hash, score, m_stackItr->eval - correction, move, ttPv, probcutDepth + 1, m_ply, core::TtBeta);
+                return score;
+            }
+        }
+
+        return std::nullopt;
     }
 
     /*

@@ -46,6 +46,9 @@
     TUNABLE(seeQuietMargin, uint8_t, 50, 0, 200, 10)                \
     TUNABLE(seeNoisyMargin, uint8_t, 18, 0, 100, 5)                 \
     TUNABLE(seeDepthLimit, uint8_t, 10, 0, 15, 1)                   \
+    TUNABLE(probcutDepthLimit, uint8_t, 5, 3, 10, 1)                \
+    TUNABLE(probcutMargin, Score, 200, 100, 400, 20)                \
+    TUNABLE(probcutReduction, uint8_t, 4, 3, 6, 1)                  \
     TUNABLE(aspirationWindow, uint8_t, 81, 10, 100, 5)              \
     TUNABLE(aspirationMinDepth, uint8_t, 4, 1, 10, 1)               \
     TUNABLE(aspirationMaxWindow, uint16_t, 500, 200, 1000, 50)      \
