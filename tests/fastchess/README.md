@@ -52,3 +52,16 @@ The `SPRT` workflow runs the same test on a GitHub runner. Start it from the Act
 
 The verdict and the last reported stats are shown in the run summary, and the results and games
 are uploaded as an artifact. Runners only have a few cores, so tests are slower than locally.
+
+#### Pull request command
+
+Comment `/sprt` on a pull request to test it against its base branch - the result is posted as a
+comment on the pull request in the same format as OpenBench results. Options (all optional):
+
+```
+/sprt tc=8+0.08 bounds=0,5 minutes=60
+```
+
+Only users with write access can start a test and pull requests from forks are not supported.
+For stacked changes, open each pull request against the branch it's based on - then every
+`/sprt` tests exactly that change.
