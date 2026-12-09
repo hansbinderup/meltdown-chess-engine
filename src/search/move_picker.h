@@ -9,7 +9,9 @@
 #include "search/search_tables.h"
 #include "syzygy/syzygy.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <utility>
 
 namespace search {
 
@@ -101,10 +103,10 @@ public:
 
         case GenerateMoves: {
             core::getAllMoves<moveType>(board, m_moves);
-            m_tail = m_moves.count();
+            partitionMoves();
 
             /* only clear the scores in use - clearing the full array for every node is expensive */
-            std::fill_n(m_scores.begin(), m_tail, 0);
+            std::fill_n(m_scores.begin(), m_quietEnd, 0);
 
             m_phase = PickerPhase::TtMove;
 
@@ -193,14 +195,35 @@ public:
     }
 
 private:
-    inline movegen::Move pickMove(uint16_t pos)
+    /* split the generated moves in noisy and quiet moves:
+     * [0, m_noisyEnd) -> noisy moves, [m_quietBegin, m_quietEnd) -> quiet moves
+     * each phase then only has to scan the moves relevant for that phase */
+    inline void partitionMoves()
+    {
+        const uint16_t count = m_moves.count();
+
+        uint16_t noisyCount = 0;
+        for (uint16_t i = 0; i < count; i++) {
+            if (m_moves[i].isNoisyMove()) {
+                std::swap(m_moves[i], m_moves[noisyCount]);
+                noisyCount++;
+            }
+        }
+
+        m_noisyEnd = noisyCount;
+        m_quietBegin = noisyCount;
+        m_quietEnd = count;
+    }
+
+    /* pick the move at pos and fill the gap with the last unpicked move of the same range */
+    inline movegen::Move pickMove(uint16_t pos, uint16_t& end)
     {
         const auto pickedMove = m_moves[pos];
 
-        m_moves[pos] = m_moves[m_tail - 1];
-        m_scores[pos] = m_scores[m_tail - 1];
+        m_moves[pos] = m_moves[end - 1];
+        m_scores[pos] = m_scores[end - 1];
 
-        m_tail--;
+        end--;
 
         return pickedMove;
     }
@@ -223,19 +246,27 @@ private:
         if (!m_ttMove.has_value())
             return std::nullopt;
 
-        for (uint16_t i = 0; i < m_tail; i++) {
-            if (m_moves[i] == *m_ttMove) {
-                m_ttMove.reset();
+        const auto ttMove = *m_ttMove;
+        m_ttMove.reset();
 
-                return pickMove(i);
+        if (ttMove.isNoisyMove()) {
+            for (uint16_t i = 0; i < m_noisyEnd; i++) {
+                if (m_moves[i] == ttMove)
+                    return pickMove(i, m_noisyEnd);
+            }
+        } else {
+            for (uint16_t i = m_quietBegin; i < m_quietEnd; i++) {
+                if (m_moves[i] == ttMove)
+                    return pickMove(i, m_quietEnd);
             }
         }
+
         return std::nullopt;
     }
 
     void generateNoisyScores(const BitBoard& board)
     {
-        for (uint16_t i = 0; i < m_tail; i++) {
+        for (uint16_t i = 0; i < m_noisyEnd; i++) {
             if (m_moves[i].isCapture()) {
                 m_scores[i] = evaluation::SeeSwap::getCaptureScore(board, m_moves[i]);
             } else if (m_moves[i].promotionType() == PromotionQueen) {
@@ -252,30 +283,28 @@ private:
         int32_t bestScore = std::numeric_limits<int32_t>::min();
         std::optional<uint16_t> bestMoveIndex {};
 
-        for (uint16_t i = 0; i < m_tail; i++) {
-            if (m_moves[i].isNoisyMove()) {
-                const int32_t score = m_scores[i];
+        for (uint16_t i = 0; i < m_noisyEnd; i++) {
+            const int32_t score = m_scores[i];
 
-                if constexpr (isGood) {
-                    if (score < 0) {
-                        continue;
-                    }
-                } else {
-                    /* if we're already pruning potentially bad moves then there's no reason to
-                     * pick a bad promotion - just skip it! */
-                    if (m_skipQuiets && score == BadPromotions) {
-                        continue;
-                    }
+            if constexpr (isGood) {
+                if (score < 0) {
+                    continue;
                 }
+            } else {
+                /* if we're already pruning potentially bad moves then there's no reason to
+                 * pick a bad promotion - just skip it! */
+                if (m_skipQuiets && score == BadPromotions) {
+                    continue;
+                }
+            }
 
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestMoveIndex = i;
-                }
+            if (score > bestScore) {
+                bestScore = score;
+                bestMoveIndex = i;
             }
         }
 
-        return bestMoveIndex ? std::make_optional(pickMove(bestMoveIndex.value())) : std::nullopt;
+        return bestMoveIndex ? std::make_optional(pickMove(bestMoveIndex.value(), m_noisyEnd)) : std::nullopt;
     }
 
     // TODO template over bool hasCounter, to avoid redundant check?
@@ -287,10 +316,7 @@ private:
             ? std::make_optional(m_searchTables.getCounterMove(m_prevMove.value()))
             : std::nullopt;
 
-        for (uint16_t i = 0; i < m_tail; i++) {
-            if (!m_moves[i].isQuietMove())
-                continue;
-
+        for (uint16_t i = m_quietBegin; i < m_quietEnd; i++) {
             if (m_moves[i] == killerMoves.first) {
                 m_scores[i] = MovePickerOffsets::KillerMoveFirst;
             } else if (m_moves[i] == killerMoves.second) {
@@ -310,18 +336,16 @@ private:
         int32_t bestScore = std::numeric_limits<int32_t>::min();
         std::optional<uint16_t> bestMoveIndex {};
 
-        for (uint16_t i = 0; i < m_tail; i++) {
-            if (m_moves[i].isQuietMove()) {
-                const int32_t score = m_scores[i];
+        for (uint16_t i = m_quietBegin; i < m_quietEnd; i++) {
+            const int32_t score = m_scores[i];
 
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestMoveIndex = i;
-                }
+            if (score > bestScore) {
+                bestScore = score;
+                bestMoveIndex = i;
             }
         }
 
-        return bestMoveIndex ? std::make_optional(pickMove(bestMoveIndex.value())) : std::nullopt;
+        return bestMoveIndex ? std::make_optional(pickMove(bestMoveIndex.value(), m_quietEnd)) : std::nullopt;
     }
 
     SearchTables& m_searchTables;
@@ -336,8 +360,11 @@ private:
     movegen::ValidMoves m_moves {};
     /* NOTE: only the scores of the generated moves are initialized - see GenerateMoves */
     std::array<int32_t, s_maxMoves> m_scores;
-    /* Non-syzygy: pick within [0, m_tail), fill gap with last unpicked move, decrease tail */
-    uint16_t m_tail {};
+    /* Non-syzygy: unpicked noisy moves in [0, m_noisyEnd) and unpicked quiet moves in [m_quietBegin, m_quietEnd)
+     * a picked move is replaced by the last unpicked move of its range - see pickMove */
+    uint16_t m_noisyEnd {};
+    uint16_t m_quietBegin {};
+    uint16_t m_quietEnd {};
     /* Syzygy: pick at exactly m_head, advance m_head */
     uint16_t m_syzygyHead {};
 };
