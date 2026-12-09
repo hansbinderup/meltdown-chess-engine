@@ -24,8 +24,12 @@ enum ScaleFactor : uint8_t {
     LargePawnAdv = 144,
 };
 
+/* mg and eg scores packed into a single integer: value = eg * 2^16 + mg
+ * this allows both halves to be added, subtracted and multiplied with a single instruction
+ * NOTE: mg is stored as a signed value, so a negative mg "borrows" from eg - this is undone
+ *       when extracting eg by rounding (adding 0x8000) before shifting */
 struct TermScore {
-    uint32_t value;
+    int32_t value;
 
     constexpr TermScore()
         : value(0)
@@ -33,18 +37,18 @@ struct TermScore {
     }
 
     constexpr TermScore(int16_t mg, int16_t eg)
-        : value((static_cast<uint16_t>(eg) << 16) | static_cast<uint16_t>(mg))
+        : value(static_cast<int32_t>(static_cast<uint32_t>(eg) << 16) + mg)
     {
     }
 
     [[nodiscard]] constexpr int16_t mg() const
     {
-        return static_cast<int16_t>(value);
+        return static_cast<int16_t>(static_cast<uint16_t>(static_cast<uint32_t>(value)));
     }
 
     [[nodiscard]] constexpr int16_t eg() const
     {
-        return static_cast<int16_t>(value >> 16);
+        return static_cast<int16_t>(static_cast<uint16_t>((static_cast<uint32_t>(value) + 0x8000) >> 16));
     }
 
     [[nodiscard]] constexpr Score phaseScore(uint8_t phase, uint8_t egFactor) const
@@ -59,58 +63,44 @@ struct TermScore {
         return phaseScore(phase, ScaleFactor::Normal);
     }
 
+    /* NOTE: arithmetic is done on the unsigned representation to get well defined wrap around */
     constexpr TermScore& operator+=(const TermScore& other) noexcept
     {
-        int16_t sMg = mg() + other.mg();
-        int16_t sEg = eg() + other.eg();
-
-        value = (static_cast<uint16_t>(sEg) << 16) | static_cast<uint16_t>(sMg);
-
+        value = static_cast<int32_t>(static_cast<uint32_t>(value) + static_cast<uint32_t>(other.value));
         return *this;
     }
 
     constexpr TermScore& operator-=(const TermScore& other) noexcept
     {
-        int16_t sMg = mg() - other.mg();
-        int16_t sEg = eg() - other.eg();
-
-        value = (static_cast<uint16_t>(sEg) << 16) | static_cast<uint16_t>(sMg);
-
+        value = static_cast<int32_t>(static_cast<uint32_t>(value) - static_cast<uint32_t>(other.value));
         return *this;
     }
 
     constexpr TermScore& operator*=(int multiply) noexcept
     {
-        int16_t sMg = mg() * multiply;
-        int16_t sEg = eg() * multiply;
-
-        value = (static_cast<uint16_t>(sEg) << 16) | static_cast<uint16_t>(sMg);
-
+        value = static_cast<int32_t>(static_cast<uint32_t>(value) * static_cast<uint32_t>(multiply));
         return *this;
     }
 
     constexpr TermScore operator+(const TermScore& other) const noexcept
     {
-        int16_t sMg = mg() + other.mg();
-        int16_t sEg = eg() + other.eg();
-
-        return TermScore(sMg, sEg);
+        TermScore result = *this;
+        result += other;
+        return result;
     }
 
     constexpr TermScore operator-(const TermScore& other) const noexcept
     {
-        int16_t sMg = mg() - other.mg();
-        int16_t sEg = eg() - other.eg();
-
-        return TermScore(sMg, sEg);
+        TermScore result = *this;
+        result -= other;
+        return result;
     }
 
     constexpr TermScore operator*(int multiply) const noexcept
     {
-        int16_t sMg = mg() * multiply;
-        int16_t sEg = eg() * multiply;
-
-        return TermScore(sMg, sEg);
+        TermScore result = *this;
+        result *= multiply;
+        return result;
     }
 };
 }
