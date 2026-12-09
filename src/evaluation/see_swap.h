@@ -80,7 +80,7 @@ public:
             }
 
             /* update attackers after removing captured piece */
-            attackers = getAttackers(board, target, occ) & occ;
+            attackers = updateXrayAttackers(board, target, occ, attackers, *piece);
             nextPiece = *piece;
         }
 
@@ -143,7 +143,7 @@ public:
             nextPiece = *piece;
 
             /* update attackers after removing captured piece */
-            attackers = getAttackers(board, target, occ) & occ;
+            attackers = updateXrayAttackers(board, target, occ, attackers, *piece);
         }
 
         /* Backtrack the sequence and evaluate the score */
@@ -155,6 +155,24 @@ public:
     }
 
 private:
+    /* removing a piece from the exchange can only reveal sliders behind it (x-rays)
+     * so there's no need to recompute pawn, knight and king attackers
+     * NOTE: a knight is never on a line towards the target, so it can't reveal anything */
+    constexpr static inline uint64_t updateXrayAttackers(const BitBoard& board, BoardPosition target, uint64_t occ, uint64_t attackers, Piece removed)
+    {
+        if (removed == WhiteKnight || removed == BlackKnight) {
+            return attackers & occ;
+        }
+
+        const uint64_t diagSliders = board.pieces[WhiteBishop] | board.pieces[BlackBishop] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+        const uint64_t hvSliders = board.pieces[WhiteRook] | board.pieces[BlackRook] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+
+        attackers |= movegen::getBishopMoves(target, occ) & diagSliders;
+        attackers |= movegen::getRookMoves(target, occ) & hvSliders;
+
+        return attackers & occ;
+    }
+
     constexpr static inline uint64_t getAttackers(const BitBoard& board, BoardPosition target, uint64_t occ)
     {
         /* create masks for both sides and return a mask with all attacks from both sides */
