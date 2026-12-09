@@ -62,6 +62,10 @@ struct TermContext {
     const std::array<uint64_t, magic_enum::enum_count<Player>()> pawnAttacks;
     const std::array<uint64_t, magic_enum::enum_count<Player>()> kingZone;
 
+    /* slider attacks from each king's square - used for both king virtual mobility and checks */
+    const std::array<uint64_t, magic_enum::enum_count<Player>()> kingDiagonals;
+    const std::array<uint64_t, magic_enum::enum_count<Player>()> kingLines;
+
     std::array<uint8_t, magic_enum::enum_count<Player>()> attacksToKingZone;
 
     /* attacks towards the opponent's king zone - split by the attacking piece */
@@ -485,9 +489,7 @@ static inline TermScore getKingScore(const BitBoard& board, TermContext& ctx)
         ctx.pieceAttacks[player][King] |= moves;
 
         /* virtual mobility - replace king with queen to see potential attacks for sliding pieces */
-        const uint64_t virtualMoves
-            = (movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]))
-            & ~board.occupation[player];
+        const uint64_t virtualMoves = (ctx.kingDiagonals[player] | ctx.kingLines[player]) & ~board.occupation[player];
         const int virtualMovesCount = std::popcount(virtualMoves);
         ADD_SCORE_INDEXED(kingVirtualMobilityScore, virtualMovesCount);
     });
@@ -573,8 +575,8 @@ static inline TermScore getChecksScore(const BitBoard& board, TermContext& ctx)
     const BoardPosition theirKingPos = utils::lsbToPosition(board.pieces[theirKing]);
     const uint64_t kingPawnMoves = movegen::getPawnAttacksFromPos<opponent>(theirKingPos);
     const uint64_t kingKnightMoves = movegen::getKnightMoves(theirKingPos);
-    const uint64_t kingBishopMoves = movegen::getBishopMoves(theirKingPos, occupation);
-    const uint64_t kingRookMoves = movegen::getRookMoves(theirKingPos, occupation);
+    const uint64_t kingBishopMoves = ctx.kingDiagonals[opponent];
+    const uint64_t kingRookMoves = ctx.kingLines[opponent];
     const uint64_t kingQueenMoves = kingBishopMoves | kingRookMoves;
 
     /* calculate how many moves each piece has that can cause a check */
