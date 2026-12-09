@@ -185,9 +185,10 @@ public:
         return !isNoisyMove();
     }
 
+    /* promotion (bit 15) or capture (bit 14) - test both in one go */
     constexpr inline bool isNoisyMove() const
     {
-        return isPromotionMove() || isCapture();
+        return (data & (0b11 << 14)) != 0;
     }
 
     constexpr inline bool isPromotionMove() const

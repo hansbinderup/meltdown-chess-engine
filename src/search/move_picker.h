@@ -103,6 +103,9 @@ public:
             core::getAllMoves<moveType>(board, m_moves);
             m_tail = m_moves.count();
 
+            /* only clear the scores in use - clearing the full array for every node is expensive */
+            std::fill_n(m_scores.begin(), m_tail, 0);
+
             m_phase = PickerPhase::TtMove;
 
             return pickNextMove<player>(board);
@@ -280,6 +283,9 @@ private:
     void generateQuietScores(const BitBoard& board)
     {
         const auto killerMoves = m_searchTables.getKillerMove(m_ply);
+        const std::optional<movegen::Move> counterMove = m_prevMove
+            ? std::make_optional(m_searchTables.getCounterMove(m_prevMove.value()))
+            : std::nullopt;
 
         for (uint16_t i = 0; i < m_tail; i++) {
             if (!m_moves[i].isQuietMove())
@@ -289,7 +295,7 @@ private:
                 m_scores[i] = MovePickerOffsets::KillerMoveFirst;
             } else if (m_moves[i] == killerMoves.second) {
                 m_scores[i] = MovePickerOffsets::KillerMoveSecond;
-            } else if (m_prevMove && m_moves[i] == m_searchTables.getCounterMove(m_prevMove.value())) {
+            } else if (counterMove && m_moves[i] == *counterMove) {
                 m_scores[i] = MovePickerOffsets::CounterMove;
             } else {
                 const auto piece = board.getAttackerAtSquare<player>(m_moves[i].fromSquare()).value();
@@ -328,7 +334,8 @@ private:
     bool m_skipQuiets { false };
 
     movegen::ValidMoves m_moves {};
-    std::array<int32_t, s_maxMoves> m_scores {};
+    /* NOTE: only the scores of the generated moves are initialized - see GenerateMoves */
+    std::array<int32_t, s_maxMoves> m_scores;
     /* Non-syzygy: pick within [0, m_tail), fill gap with last unpicked move, decrease tail */
     uint16_t m_tail {};
     /* Syzygy: pick at exactly m_head, advance m_head */
