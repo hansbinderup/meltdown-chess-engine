@@ -257,47 +257,38 @@ public:
         /* improving heuristics -> have the position improved since our last position? */
         const bool isImproving = !isChecked && m_ply >= 2 && (m_stackItr - 2)->eval < m_stackItr->eval;
 
-        /* Max moves allowed by late move reduction */
-        const uint64_t lmpMaxMoves = (spsa::lmpBase + spsa::lmpMargin * depth * depth) / (1 + spsa::lmpImproving * !isImproving);
+        /* max moves searched before late move pruning skips the remaining quiet moves */
+        const uint64_t lmpMaxMoves = (spsa::lmpBase + depth * depth) / (2 - isImproving);
 
         /* static pruning - try to prove that the position is good enough to not need
          * searching the entire branch */
         if constexpr (!isPv) {
             if (!isChecked && !isSingularSearch) {
-                /* https://www.chessprogramming.org/Reverse_Futility_Pruning */
-                if (depth < spsa::rfpReductionLimit) {
-                    const bool withinFutilityMargin = abs(beta - 1) > (s_minScore + spsa::rfpMargin);
-                    const Score evalMargin = spsa::rfpEvaluationMargin * depth;
-
-                    if (withinFutilityMargin && (m_stackItr->eval - evalMargin) >= beta)
-                        return m_stackItr->eval - evalMargin;
+                /* reverse futility pruning: https://www.chessprogramming.org/Reverse_Futility_Pruning
+                 * the static evaluation beats beta by a margin - assume that the search would as well */
+                if (depth <= spsa::rfpDepthLimit && !scoreIsMate(beta)
+                    && m_stackItr->eval - spsa::rfpMargin * (depth - isImproving) >= beta) {
+                    return m_stackItr->eval;
                 }
 
-                /* dangerous to repeat null search on a null search - skip it here */
-                if (!nullSearch) {
-                    const Score nmpMargin = spsa::nmpBaseMargin + spsa::nmpMarginFactor * depth;
-                    if (m_stackItr->eval + nmpMargin >= beta && !isRoot && !board.hasZugzwangProneMaterial()) {
-                        if (const auto nullMoveScore = nullMovePruning(board, depth, beta, cutNode)) {
-                            return nullMoveScore.value();
-                        }
+                /* null move pruning: https://www.chessprogramming.org/Null_Move_Pruning
+                 * give the opponent a free move - if we still beat beta, then the position is good enough
+                 * NOTE: dangerous to repeat null search on a null search - skip it here */
+                if (!nullSearch && !isRoot
+                    && depth >= spsa::nmpDepthLimit
+                    && m_stackItr->eval >= beta
+                    && !board.hasZugzwangProneMaterial()) {
+                    if (const auto nullMoveScore = nullMovePruning(board, depth, beta, cutNode)) {
+                        return nullMoveScore.value();
                     }
                 }
 
-                /* https://www.chessprogramming.org/Razoring (Strelka) */
-                if (depth <= spsa::razorReductionLimit) {
-                    Score score = m_stackItr->eval + spsa::razorMarginShallow;
-                    if (score < beta) {
-                        if (depth == 1) {
-                            Score newScore = quiesence<isPv>(board, alpha, beta);
-                            return (newScore > score) ? newScore : score;
-                        }
-
-                        score += spsa::razorMarginDeep;
-                        if (score < beta && depth <= spsa::razorDeepReductionLimit) {
-                            const Score newScore = quiesence<isPv>(board, alpha, beta);
-                            if (newScore < beta)
-                                return (newScore > score) ? newScore : score;
-                        }
+                /* razoring: https://www.chessprogramming.org/Razoring
+                 * the static evaluation is far below alpha - verify with a qsearch if it can be raised */
+                if (depth <= spsa::razorDepthLimit && m_stackItr->eval + spsa::razorMargin * depth < alpha) {
+                    const Score score = quiesence<isPv>(board, alpha, beta);
+                    if (score <= alpha) {
+                        return score;
                     }
                 }
             }
@@ -382,12 +373,11 @@ public:
                 if (!isChecked && !picker.getSkipQuiets() && bestScore > s_minScore) {
 
                     const uint8_t lmrDepth = depth - std::min<uint8_t>(getLmrReduction(depth, movesSearched), depth);
-                    const Score margin = spsa::efpBase + (spsa::efpMargin * lmrDepth) + (spsa::efpImproving * isImproving);
+                    const Score margin = spsa::fpBase + spsa::fpMargin * lmrDepth;
 
-                    /* extended futility pruning (EFP)
-                     * after searching a certain depth we can start pruning
-                     * moves that will most likely not improve alpha (for now skip quiets) */
-                    if (lmrDepth <= spsa::efpDepthLimit && m_stackItr->eval + margin < alpha) {
+                    /* futility pruning: the static evaluation is too far below alpha for
+                     * a quiet move to raise it - skip the remaining quiet moves */
+                    if (lmrDepth <= spsa::fpDepthLimit && m_stackItr->eval + margin <= alpha) {
                         picker.setSkipQuiets(true);
                     }
 
@@ -471,7 +461,8 @@ public:
                 /* other moves we can attempt searched with a reduced zero window search
                  * if the zero window search increases alpha we increase the window size */
                 int8_t reduction = 0;
-                if (movesSearched >= spsa::fullDepthMove
+                if (movesSearched >= spsa::lmrMinMoves
+                    && depth >= spsa::lmrDepthLimit
                     && !move.isCapture()
                     && !move.isPromotionMove()) {
 
@@ -756,6 +747,9 @@ private:
      * */
     std::optional<Score> nullMovePruning(const BitBoard& board, uint8_t depth, Score beta, bool cutNode)
     {
+        /* reduce more at higher depths and the more the static evaluation beats beta */
+        const Score evalReduction = std::min<Score>(3, (m_stackItr->eval - beta) / spsa::nmpEvalDivisor);
+
         auto nullMoveBoard = board;
 
         /* add current position as potential repetition */
@@ -784,7 +778,7 @@ private:
         m_ply += 2;
 
         /* perform search with reduced depth (based on reduction limit) */
-        const uint8_t reduction = std::min<uint8_t>(depth, spsa::nmpReductionBase + depth / spsa::nmpReductionFactor);
+        const uint8_t reduction = std::min<uint8_t>(depth, spsa::nmpReductionBase + depth / spsa::nmpReductionDivisor + evalReduction);
         Score score = -zeroWindow(depth - reduction, nullMoveBoard, -beta + 1, !cutNode, true);
 
         m_ply -= 2;
