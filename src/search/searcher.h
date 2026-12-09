@@ -78,6 +78,8 @@ public:
         assert(m_stackItr == m_stack.begin());
 
         m_stack.front().board = board;
+        m_stack.front().excludedMove = movegen::nullMove();
+        m_rootDepth = depth;
         m_prevBestMove = prevBestMove;
         m_rootBestMove = movegen::nullMove();
         m_rootBestScore = s_minScore;
@@ -170,6 +172,8 @@ public:
         movegen::ValidMoves moves;
         core::getAllMoves<movegen::MovePseudoLegal>(board, moves);
 
+        m_stack.front().excludedMove = movegen::nullMove();
+        m_rootDepth = depth;
         const Score score = negamax<true, true>(depth, board);
 
         TimeManager::stop();
@@ -203,9 +207,14 @@ public:
             }
         }
 
+        /* singular extension search - the excluded move is skipped, so the result is not
+         * a full search of the position (no tt cutoffs, static pruning or tt writes) */
+        const movegen::Move excludedMove = m_stackItr->excludedMove;
+        const bool isSingularSearch = !excludedMove.isNull();
+
         const auto ttProbe = core::TranspositionTable::probe(m_stackItr->board.hash);
         if constexpr (!isPv && !isRoot) {
-            if (ttProbe.has_value()) {
+            if (ttProbe.has_value() && !isSingularSearch) {
                 const auto testResult = core::testEntry(*ttProbe, m_ply, depth, alpha, beta);
                 if (testResult.has_value()) {
                     return testResult.value();
@@ -254,7 +263,7 @@ public:
         /* static pruning - try to prove that the position is good enough to not need
          * searching the entire branch */
         if constexpr (!isPv) {
-            if (!isChecked) {
+            if (!isChecked && !isSingularSearch) {
                 /* https://www.chessprogramming.org/Reverse_Futility_Pruning */
                 if (depth < spsa::rfpReductionLimit) {
                     const bool withinFutilityMargin = abs(beta - 1) > (s_minScore + spsa::rfpMargin);
@@ -307,13 +316,13 @@ public:
          * the assumtion is that if no tt move was found for a given node
          * then it most not be very important - instead reduce it for now and let
          * future deeper searches explore that node (if important) */
-        if (depth >= spsa::iirDepthLimit && (isPv || cutNode) && !ttMove.has_value()) {
+        if (depth >= spsa::iirDepthLimit && (isPv || cutNode) && !ttMove.has_value() && !isSingularSearch) {
             depth--;
         }
 
         auto phase = PickerPhase::GenerateMoves;
 
-        if (syzygy::isTableActive(board)) {
+        if (syzygy::isTableActive(board) && !isSingularSearch) {
             /* generateSyzygyMoves is not thread safe - allow primary searcher only to take this path! */
             if (isRoot && m_isPrimary) {
                 phase = PickerPhase::GenerateSyzygyMoves;
@@ -363,6 +372,10 @@ public:
         while (const auto moveOpt = picker.pickNextMove(board)) {
             const auto move = moveOpt.value();
 
+            if (move == excludedMove) {
+                continue;
+            }
+
             /* static forward pruning
              * prune entire branches at pre-frontier nodes based on static criterias */
             if constexpr (!isPv) {
@@ -401,16 +414,59 @@ public:
                 }
             }
 
+            /* singular extensions: https://www.chessprogramming.org/Singular_Extensions
+             * search the position without the tt move at a reduced depth - if no other move
+             * comes close to the tt score, then the tt move is singular and is extended
+             * NOTE: limited to twice the root depth to avoid extending lines without end */
+            int8_t extension = 0;
+            if constexpr (!isRoot) {
+                if (ttMove.has_value()
+                    && move == ttMove.value()
+                    && !isSingularSearch
+                    && depth >= spsa::seDepthLimit
+                    && m_ply < 2 * m_rootDepth
+                    && ttProbe.has_value()
+                    && ttProbe->depth + spsa::seTtDepthMargin >= depth
+                    && ttProbe->info.flag() != core::TtAlpha
+                    && ttProbe->score != s_noScore
+                    && !scoreIsMate(ttProbe->score)) {
+
+                    const Score ttScore = ttProbe->score;
+                    const Score singularBeta = ttScore - (spsa::seMargin * depth) / 16;
+
+                    m_stackItr->excludedMove = move;
+                    const Score singularScore = negamax<false>((depth - 1) / 2, board, singularBeta - 1, singularBeta, cutNode);
+                    m_stackItr->excludedMove = movegen::nullMove();
+
+                    if (isSearchStopped())
+                        return s_minScore;
+
+                    if (singularScore < singularBeta) {
+                        /* no other move comes close - the tt move is singular */
+                        extension = 1;
+                    } else if (singularBeta >= beta) {
+                        /* multi-cut: other moves also beat beta - expect a cutoff for this node */
+                        return singularBeta;
+                    } else if (ttScore >= beta) {
+                        /* negative extension: the tt move is not singular and is expected to cut off anyway */
+                        extension = -1;
+                    }
+                }
+            }
+
             if (!makeMove(board, move)) {
                 continue;
             }
+
+            /* depth of the following searches including extensions */
+            const uint8_t newDepth = static_cast<uint8_t>(depth - 1 + extension);
 
             Score score = 0;
             const uint64_t prevNodes = m_nodes;
 
             if (movesSearched == 0) {
                 /* no moves searched yet -> perform a full depth PV move search */
-                score = -negamax<isPv>(depth - 1, m_stackItr->board, -beta, -alpha, !(isPv || cutNode));
+                score = -negamax<isPv>(newDepth, m_stackItr->board, -beta, -alpha, !(isPv || cutNode));
             } else {
                 /* other moves we can attempt searched with a reduced zero window search
                  * if the zero window search increases alpha we increase the window size */
@@ -433,22 +489,22 @@ public:
                     reduction -= static_cast<int8_t>(history / spsa::historyLmrDivisor);
 
                     /* NOTE: clamp as signed - a negative reduction must become 0, not wrap around */
-                    reduction = static_cast<int8_t>(std::clamp<int>(reduction, 0, depth - 1));
+                    reduction = static_cast<int8_t>(std::clamp<int>(reduction, 0, newDepth));
                 }
 
                 /* first try zero window search with reduced depth (best case scenario) */
-                score = -zeroWindow(depth - 1 - reduction, m_stackItr->board, -alpha, true);
+                score = -zeroWindow(newDepth - reduction, m_stackItr->board, -alpha, true);
 
                 /* above failed high, so attempt a zero window search but with no reductions */
                 if (score > alpha && reduction > 0) {
-                    score = -zeroWindow(depth - 1, m_stackItr->board, -alpha, !cutNode);
+                    score = -zeroWindow(newDepth, m_stackItr->board, -alpha, !cutNode);
                 }
 
                 /* if both reduced and non-reduced zero search failed high then we're forced
                  * to do a full depth full window search
                  * this search has PV potential, so the cost is worth it! */
                 if (score > alpha && score < beta) {
-                    score = -negamax<isPv>(depth - 1, m_stackItr->board, -beta, -alpha, !(isPv || cutNode));
+                    score = -negamax<isPv>(newDepth, m_stackItr->board, -beta, -alpha, !(isPv || cutNode));
                 }
             }
 
@@ -477,7 +533,10 @@ public:
                 ttFlag = core::TtExact;
                 bestMove = move;
 
-                m_searchTables.updatePvTable(move, m_ply);
+                /* the singular extension search shares the ply of the node - keep its pv */
+                if (!isSingularSearch) {
+                    m_searchTables.updatePvTable(move, m_ply);
+                }
 
                 if constexpr (isRoot) {
                     m_rootBestMove = move;
@@ -504,6 +563,11 @@ public:
         }
 
         if (movesSearched == 0) {
+            /* the excluded move is the only legal move - it's singular, not a mate or stalemate */
+            if (isSingularSearch) {
+                return alpha;
+            }
+
             if (isChecked) {
                 // We want absolute negative score - but with amount of moves to the given checkmate
                 // we add the ply to make checkmate in less moves a better move
@@ -522,13 +586,18 @@ public:
          *
          * this ensures only stable, meaningful positions contribute to histories */
         if (!isChecked
+            && !isSingularSearch
             && bestMove.isQuietMove()
             && !(ttFlag == core::TtFlag::TtAlpha && bestScore >= m_stackItr->eval)
             && !(ttFlag == core::TtFlag::TtBeta && bestScore <= m_stackItr->eval)) {
             m_searchTables.updateCorrectionHistory(board, depth, bestScore, m_stackItr->eval);
         }
 
-        core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, depth, m_ply, ttFlag);
+        /* a singular extension search is not a full search of the position - don't store it */
+        if (!isSingularSearch) {
+            core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, depth, m_ply, ttFlag);
+        }
+
         return bestScore;
     }
 
@@ -707,6 +776,7 @@ private:
          * stale moves are used as previous moves (counter moves, continuation history) */
         (m_stackItr + 1)->move = movegen::nullMove();
         (m_stackItr + 2)->move = movegen::nullMove();
+        (m_stackItr + 2)->excludedMove = movegen::nullMove();
 
         m_stackItr += 2;
         m_stackItr->board = nullMoveBoard;
@@ -744,6 +814,7 @@ private:
         m_stackItr->move = move;
         m_stackItr->piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
         m_stackItr->board = std::move(newBoard);
+        m_stackItr->excludedMove = movegen::nullMove();
 
         m_ply++;
 
@@ -813,6 +884,7 @@ private:
     Repetition m_repetition;
     SearchTables m_searchTables {};
     uint8_t m_selDepth {};
+    uint8_t m_rootDepth {};
     movegen::Move m_prevBestMove {};
     movegen::Move m_rootBestMove {};
     Score m_rootBestScore {};
@@ -823,6 +895,7 @@ private:
         movegen::Move move;
         Piece piece; /* the piece that made the move - only valid if move is not null */
         Score eval;
+        movegen::Move excludedMove; /* move to skip in a singular extension search - null if none */
     };
 
     std::array<StackInfo, s_maxSearchDepth> m_stack;
