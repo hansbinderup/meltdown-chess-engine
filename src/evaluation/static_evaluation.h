@@ -102,9 +102,15 @@ public:
 private:
     TermContext prepareContext(const BitBoard& board) const
     {
+        const uint64_t occupancy = board.occupation[Both];
+        const BoardPosition whiteKingPos = utils::lsbToPosition(board.pieces[WhiteKing]);
+        const BoardPosition blackKingPos = utils::lsbToPosition(board.pieces[BlackKing]);
+
         auto ctx = TermContext {
             .pawnAttacks { attackgen::getPawnAttacks<PlayerWhite>(board), attackgen::getPawnAttacks<PlayerBlack>(board) },
             .kingZone { attackgen::getKingAttacks<PlayerWhite>(board), attackgen::getKingAttacks<PlayerBlack>(board) },
+            .kingDiagonals { movegen::getBishopMoves(whiteKingPos, occupancy), movegen::getBishopMoves(blackKingPos, occupancy) },
+            .kingLines { movegen::getRookMoves(whiteKingPos, occupancy), movegen::getRookMoves(blackKingPos, occupancy) },
             .attacksToKingZone { 0, 0 },
             .kingZoneAttacksByPiece {},
             .pieceAttacks {},
