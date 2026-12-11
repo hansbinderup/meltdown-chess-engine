@@ -357,6 +357,9 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     const uint64_t pawnShelters = utils::pushForward<player>(bishops) & ourPawns;
     ADD_SCORE_MULTI(bishopShelterBonus, std::popcount(pawnShelters));
 
+    /* our pawns that are blocked by one of their pawns */
+    const uint64_t rammedPawns = ourPawns & utils::pushForward<opponent>(theirPawns);
+
     const int amntBishops = std::popcount(bishops);
     if (amntBishops >= 2)
         ADD_SCORE(bishopPairScore)
@@ -373,8 +376,9 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
         ADD_SCORE_INDEXED(bishopMobilityScore, mobilityCount);
 
+        /* bad bishop -> our pawns on the bishop's color that are rammed by their pawns (can't move away) */
         const uint64_t coloredSquares = square & s_lightSquares ? s_lightSquares : s_darkSquares;
-        const uint8_t blockingPawnsCount = std::popcount(coloredSquares & ourPawns);
+        const uint8_t blockingPawnsCount = std::popcount(coloredSquares & rammedPawns);
         ADD_SCORE_INDEXED(badBishopScore, blockingPawnsCount);
 
         /* attaking two center squares means that the bishop controls the long diagonal (a1-h8 or h1-a8) */
