@@ -603,6 +603,11 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         ? std::to_array<Piece>({ BlackPawn, BlackKnight, BlackBishop, BlackRook, BlackQueen })
         : std::to_array<Piece>({ WhitePawn, WhiteKnight, WhiteBishop, WhiteRook, WhiteQueen });
 
+    /* safe pawns -> pawns that are not attacked or are defended */
+    constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
+    const uint64_t safePawns = board.pieces[ourPawn] & (~ctx.attacked[opponent] | ctx.attacked[player]);
+    const uint64_t safePawnAttacks = movegen::getPawnAttacks<player>(safePawns);
+
     /* apply score/penalty based on which of our pieces are attacking our opponent's pieces
      * the score is multiplied by the amount of attacks from given pieces towards each piece */
     for (const auto piece : opponentPieces) {
@@ -622,6 +627,14 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         /* hanging pieces -> pieces we attack that are not defended */
         const int hangingCount = std::popcount(board.pieces[piece] & ctx.threats[player] & ~ctx.attacked[opponent]);
         ADD_SCORE_MULTI_INDEXED(hangingPieces, hangingCount, colorlessPiece);
+
+        /* attacks from pawns that can't be captured for free */
+        const int safePawnCount = std::popcount(board.pieces[piece] & safePawnAttacks);
+        ADD_SCORE_MULTI_INDEXED(safePawnThreats, safePawnCount, colorlessPiece);
+
+        /* undefended pieces attacked by our king */
+        const int kingCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][King] & ~ctx.attacked[opponent]);
+        ADD_SCORE_MULTI_INDEXED(kingThreats, kingCount, colorlessPiece);
     }
 
     return score;

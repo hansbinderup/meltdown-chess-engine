@@ -658,6 +658,20 @@ constexpr Terms s_terms = {
         TermScore(28, 9),
         TermScore(22, -55),
     },
+    .safePawnThreats = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+    },
+    .kingThreats = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+    },
     .backwardPawnPenalty = {
         TermScore(-2, -7),
         TermScore(-20, -20),
