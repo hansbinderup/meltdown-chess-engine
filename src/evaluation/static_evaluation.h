@@ -70,6 +70,9 @@ public:
         APPLY_SCORE(getPawnPushThreatScore, board, ctx);
         APPLY_SCORE(getPassedPawnsScore, board, ctx);
 
+        /* must be applied last as it depends on the eg score of all other terms */
+        score += getComplexityScore(board, score);
+
         /* promotions can add pieces beyond the starting material - cap the phase */
         m_phase = std::min(m_phase, s_middleGamePhase);
 

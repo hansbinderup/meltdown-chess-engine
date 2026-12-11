@@ -39,34 +39,71 @@ static KingDanger computeKingDanger(const Terms& safety, const GradientArray& pa
 /* sign of each king's safety score from white's perspective */
 constexpr std::array<double, 2> s_safetySigns { 1.0, -1.0 };
 
-double linearEvaluation(const TrainingData& data, const GradientArray& params)
+/* the mg and eg scores of a position before the phase factors are applied */
+struct EvalParts {
+    double mg;
+    double eg; /* eg score before the complexity adjustment */
+    double complexity;
+    std::array<KingDanger, 2> dangers;
+};
+
+static EvalParts computeEvalParts(const TrainingData& data, const GradientArray& params)
 {
-    double mgScore = 0.0;
-    double egScore = 0.0;
+    EvalParts parts {};
 
     for (const auto& term : data.terms) {
-        mgScore += term.weight * params[GamePhaseMg][term.index];
-        egScore += term.weight * params[GamePhaseEg][term.index];
+        parts.mg += term.weight * params[GamePhaseMg][term.index];
+        parts.eg += term.weight * params[GamePhaseEg][term.index];
     }
 
     /* king safety: -danger^2 / 720 (mg) and -danger / 20 (eg) for each king */
     for (size_t side = 0; side < data.safety.size(); side++) {
-        const auto danger = computeKingDanger(data.safety[side], params);
-        mgScore -= s_safetySigns[side] * danger.mg * danger.mg / 720.0;
-        egScore -= s_safetySigns[side] * danger.eg / 20.0;
+        parts.dangers[side] = computeKingDanger(data.safety[side], params);
+        parts.mg -= s_safetySigns[side] * parts.dangers[side].mg * parts.dangers[side].mg / 720.0;
+        parts.eg -= s_safetySigns[side] * parts.dangers[side].eg / 20.0;
     }
 
-    return mgScore * data.pFactors[GamePhaseMg] + egScore * data.pFactors[GamePhaseEg];
+    /* complexity only uses the eg values */
+    for (const auto& term : data.complexity) {
+        parts.complexity += term.weight * params[GamePhaseEg][term.index];
+    }
+
+    return parts;
+}
+
+static double sign(double value)
+{
+    return (value > 0.0) - (value < 0.0);
+}
+
+/* complexity adjustment: sign(eg) * max(complexity, -|eg|) */
+static double complexityAdjustment(const EvalParts& parts)
+{
+    return sign(parts.eg) * std::max(parts.complexity, -std::abs(parts.eg));
+}
+
+double linearEvaluation(const TrainingData& data, const GradientArray& params)
+{
+    const auto parts = computeEvalParts(data, params);
+    const double eg = parts.eg + complexityAdjustment(parts);
+
+    return parts.mg * data.pFactors[GamePhaseMg] + eg * data.pFactors[GamePhaseEg];
 }
 
 static void updateSingleGradient(const TrainingData& data, GradientArray& gradient, const GradientArray& params, double K)
 {
-    const double E = linearEvaluation(data, params);
+    const auto parts = computeEvalParts(data, params);
+    const double E = parts.mg * data.pFactors[GamePhaseMg]
+        + (parts.eg + complexityAdjustment(parts)) * data.pFactors[GamePhaseEg];
     const double S = sigmoid(K, E);
     const double X = (data.result - S) * S * (1 - S);
 
+    /* when the complexity clamps the eg score to 0, the eg score no longer depends on the eg terms
+     * otherwise the adjustment only depends on the sign of the eg score (and the complexity terms) */
+    const bool complexityClamped = parts.complexity <= -std::abs(parts.eg);
+
     const double mgBase = X * data.pFactors[GamePhaseMg];
-    const double egBase = X * data.pFactors[GamePhaseEg];
+    const double egBase = complexityClamped ? 0.0 : X * data.pFactors[GamePhaseEg];
 
     for (const auto& term : data.terms) {
         gradient[GamePhaseMg][term.index] += mgBase * term.weight;
@@ -77,7 +114,7 @@ static void updateSingleGradient(const TrainingData& data, GradientArray& gradie
      * d/dw (-danger^2 / 720) = -2 * danger / 720 * x
      * d/dw (-danger / 20)    = -1 / 20 * x (only while the danger is positive) */
     for (size_t side = 0; side < data.safety.size(); side++) {
-        const auto danger = computeKingDanger(data.safety[side], params);
+        const auto& danger = parts.dangers[side];
         const bool mgCapped = danger.mg >= evaluation::s_maxKingDanger;
         const double mgFactor = mgCapped ? 0.0 : -s_safetySigns[side] * 2.0 * danger.mg / 720.0;
         const double egFactor = danger.eg > 0.0 ? -s_safetySigns[side] / 20.0 : 0.0;
@@ -86,6 +123,12 @@ static void updateSingleGradient(const TrainingData& data, GradientArray& gradie
             gradient[GamePhaseMg][term.index] += mgBase * mgFactor * term.weight;
             gradient[GamePhaseEg][term.index] += egBase * egFactor * term.weight;
         }
+    }
+
+    /* d/dw sign(eg) * complexity = sign(eg) * x (only while not clamped) */
+    const double complexityFactor = sign(parts.eg);
+    for (const auto& term : data.complexity) {
+        gradient[GamePhaseEg][term.index] += egBase * complexityFactor * term.weight;
     }
 }
 

@@ -393,6 +393,18 @@ constexpr Terms s_terms = {
     .safetyOffset = {
         TermScore(-75, 10),
     },
+    .complexityPawns = {
+        TermScore(0, 0),
+    },
+    .complexityPawnFlanks = {
+        TermScore(0, 0),
+    },
+    .complexityPawnEndgame = {
+        TermScore(0, 0),
+    },
+    .complexityOffset = {
+        TermScore(0, 0),
+    },
     .psqtPawns = {
         TermScore(0, 0),
         TermScore(0, 0),

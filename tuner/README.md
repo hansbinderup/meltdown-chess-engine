@@ -136,6 +136,18 @@ The safety inputs are therefore traced for each king separately (`s_safetyTrace`
 
 NOTE: the gradient of `danger^2` is zero when there's no danger, so the safety terms start from their current values in `tuned_terms.h` instead of 0.
 
+## Complexity
+
+The `complexity` terms are summed (eg values only) and adjust the eg score towards or away from a draw:
+
+```
+eg += sign(eg) * max(complexity, -|eg|)
+```
+
+The adjustment can at most bring the eg score to 0. While it does (clamped), the eg score doesn't depend on any eg term, so their gradient is 0. Otherwise the gradient of the complexity terms is `sign(eg) * x`.
+
+The complexity terms start from 0 like the linear terms.
+
 ## Validation
 
 Every `s_validationInterval`th position is kept out of the training and is only used to compute the validation error, which is printed next to the training error for each epoch.

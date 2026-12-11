@@ -37,6 +37,7 @@ struct TrainingData {
     double result;
     Terms terms;
     std::array<Terms, magic_enum::enum_count<Player>()> safety; /* king safety inputs for each king */
+    Terms complexity; /* complexity inputs - applied to the eg score */
     PFactors pFactors;
     double staticEval; /* static evaluation (white's perspective) with the current terms - used to compute K */
 };
@@ -129,6 +130,7 @@ inline std::optional<TrainingSet> unpackTrainingData()
         /* trace should always be reset between each evaluation */
         evaluation::s_trace = {};
         evaluation::s_safetyTrace = {};
+        evaluation::s_complexityTrace = {};
 
         const auto board = parsing::FenParser::parse(line);
         const auto res = parseResult(line);
@@ -145,6 +147,7 @@ inline std::optional<TrainingSet> unpackTrainingData()
             /* NOTE: must be called after static evaluation to reflect weights of that given eval */
             .terms = createTerms(evaluation::s_trace),
             .safety = { createTerms(evaluation::s_safetyTrace[PlayerWhite]), createTerms(evaluation::s_safetyTrace[PlayerBlack]) },
+            .complexity = createTerms(evaluation::s_complexityTrace),
             /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
             .pFactors = computePFactors(*board, staticEval.getLastScaleFactor()),
             .staticEval = static_cast<double>(board->player == PlayerWhite ? score : -score),

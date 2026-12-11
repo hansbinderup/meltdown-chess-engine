@@ -43,6 +43,13 @@
         s_safetyTrace[player].weightName[index] += multi;  \
     }
 
+/* complexity is traced for the position (not for a player) */
+#define ADD_COMPLEXITY_MULTI(weightName, multi)      \
+    {                                                \
+        complexity += s_terms.weightName[0] * multi; \
+        s_complexityTrace.weightName[0] += multi;    \
+    }
+
 #else
 
 #define ADD_SCORE_INDEXED(weightName, index) \
@@ -60,6 +67,11 @@
         safety += s_terms.weightName[index] * multi;       \
     }
 
+#define ADD_COMPLEXITY_MULTI(weightName, multi)      \
+    {                                                \
+        complexity += s_terms.weightName[0] * multi; \
+    }
+
 #endif
 
 /* helper for single index tables */
@@ -67,6 +79,7 @@
 #define ADD_SCORE_MULTI(weightName, multi) ADD_SCORE_MULTI_INDEXED(weightName, multi, 0)
 #define ADD_SAFETY_MULTI(weightName, multi) ADD_SAFETY_MULTI_INDEXED(weightName, multi, 0)
 #define ADD_SAFETY(weightName) ADD_SAFETY_MULTI_INDEXED(weightName, 1, 0)
+#define ADD_COMPLEXITY(weightName) ADD_COMPLEXITY_MULTI(weightName, 1)
 
 namespace evaluation {
 
@@ -719,6 +732,40 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
     });
 
     return score;
+}
+
+/* complexity (also known as initiative) - adjusts the eg score towards or away from a draw
+ * based on how hard the position is to convert: many pawns, pawns on both flanks and pure pawn
+ * endings are easier to win, while few pawns on a single flank are often drawn
+ * NOTE: the adjustment can never change the sign of the eg score - at most it brings it to 0 */
+static inline TermScore getComplexityScore(const BitBoard& board, TermScore score)
+{
+    constexpr uint64_t queenSide = 0x0f0f0f0f0f0f0f0f;
+    constexpr uint64_t kingSide = 0xf0f0f0f0f0f0f0f0;
+
+    TermScore complexity(0, 0);
+
+    const uint64_t pawns = board.pieces[WhitePawn] | board.pieces[BlackPawn];
+    const uint64_t pieces = board.occupation[Both] & ~pawns & ~(board.pieces[WhiteKing] | board.pieces[BlackKing]);
+    const bool pawnsOnBothFlanks = (pawns & queenSide) && (pawns & kingSide);
+
+    ADD_COMPLEXITY_MULTI(complexityPawns, std::popcount(pawns));
+
+    if (pawnsOnBothFlanks) {
+        ADD_COMPLEXITY(complexityPawnFlanks);
+    }
+
+    if (!pieces) {
+        ADD_COMPLEXITY(complexityPawnEndgame);
+    }
+
+    ADD_COMPLEXITY(complexityOffset);
+
+    const int eg = score.eg();
+    const int sign = (eg > 0) - (eg < 0);
+    const int adjustment = sign * std::max<int>(complexity.eg(), -std::abs(eg));
+
+    return TermScore(0, static_cast<int16_t>(adjustment));
 }
 
 }
