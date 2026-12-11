@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -35,6 +36,7 @@ using PFactors = std::array<double, s_gamePhases>;
 struct TrainingData {
     double result;
     Terms terms;
+    std::array<Terms, magic_enum::enum_count<Player>()> safety; /* king safety inputs for each king */
     PFactors pFactors;
     double staticEval; /* static evaluation (white's perspective) with the current terms - used to compute K */
 };
@@ -44,18 +46,17 @@ struct TrainingSet {
     std::vector<TrainingData> validation;
 };
 
-Terms createTerms()
+/* NOTE: the tracer is a struct of int16 arrays - one entry for each term weight in the same order as the terms */
+static_assert(sizeof(evaluation::TermTracer) == s_nTerms * sizeof(int16_t));
+
+Terms createTerms(const evaluation::TermTracer& tracer)
 {
+    const std::span<const int16_t> traces(reinterpret_cast<const int16_t*>(&tracer), s_nTerms);
+
     Terms terms;
-
-    size_t index = 0;
-    for (const auto termInfo : evaluation::s_traceIterable) {
-        for (const int16_t trace : termInfo.traces) {
-            if (trace != 0) {
-                terms.emplace_back(trace, index);
-            }
-
-            index++;
+    for (size_t index = 0; index < traces.size(); index++) {
+        if (traces[index] != 0) {
+            terms.emplace_back(traces[index], index);
         }
     }
 
@@ -127,6 +128,7 @@ inline std::optional<TrainingSet> unpackTrainingData()
     while (count < s_positions && std::getline(file, line)) {
         /* trace should always be reset between each evaluation */
         evaluation::s_trace = {};
+        evaluation::s_safetyTrace = {};
 
         const auto board = parsing::FenParser::parse(line);
         const auto res = parseResult(line);
@@ -141,7 +143,8 @@ inline std::optional<TrainingSet> unpackTrainingData()
         TrainingData t = {
             .result = *res,
             /* NOTE: must be called after static evaluation to reflect weights of that given eval */
-            .terms = createTerms(),
+            .terms = createTerms(evaluation::s_trace),
+            .safety = { createTerms(evaluation::s_safetyTrace[PlayerWhite]), createTerms(evaluation::s_safetyTrace[PlayerBlack]) },
             /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
             .pFactors = computePFactors(*board, staticEval.getLastScaleFactor()),
             .staticEval = static_cast<double>(board->player == PlayerWhite ? score : -score),

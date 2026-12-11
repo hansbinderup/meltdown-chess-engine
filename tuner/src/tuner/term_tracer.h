@@ -29,6 +29,10 @@ struct TraceInfo {
 
 /* create tracer and iterable to iterate the traces */
 static inline TermTracer s_trace {};
+
+/* king safety is traced for each king separately as the king danger is applied non-linearly
+ * each trace is from the perspective of the player whose king is in danger */
+static inline std::array<TermTracer, magic_enum::enum_count<Player>()> s_safetyTrace {};
 constexpr auto s_traceIterable = std::to_array<TraceInfo>({ TERM_LIST(TRACE_INFO) });
 
 }

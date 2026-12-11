@@ -15,6 +15,30 @@ double sigmoid(double K, double E)
     return 1.0 / (1.0 + exp(-K * E / 400.0));
 }
 
+/* king danger of a single king (mg and eg) - summed from the safety inputs of that king */
+struct KingDanger {
+    double mg;
+    double eg;
+};
+
+static KingDanger computeKingDanger(const Terms& safety, const GradientArray& params)
+{
+    KingDanger danger { 0.0, 0.0 };
+    for (const auto& term : safety) {
+        danger.mg += term.weight * params[GamePhaseMg][term.index];
+        danger.eg += term.weight * params[GamePhaseEg][term.index];
+    }
+
+    /* mirror the cap of the static evaluation */
+    danger.mg = std::clamp(danger.mg, 0.0, static_cast<double>(evaluation::s_maxKingDanger));
+    danger.eg = std::max(danger.eg, 0.0);
+
+    return danger;
+}
+
+/* sign of each king's safety score from white's perspective */
+constexpr std::array<double, 2> s_safetySigns { 1.0, -1.0 };
+
 double linearEvaluation(const TrainingData& data, const GradientArray& params)
 {
     double mgScore = 0.0;
@@ -23,6 +47,13 @@ double linearEvaluation(const TrainingData& data, const GradientArray& params)
     for (const auto& term : data.terms) {
         mgScore += term.weight * params[GamePhaseMg][term.index];
         egScore += term.weight * params[GamePhaseEg][term.index];
+    }
+
+    /* king safety: -danger^2 / 720 (mg) and -danger / 20 (eg) for each king */
+    for (size_t side = 0; side < data.safety.size(); side++) {
+        const auto danger = computeKingDanger(data.safety[side], params);
+        mgScore -= s_safetySigns[side] * danger.mg * danger.mg / 720.0;
+        egScore -= s_safetySigns[side] * danger.eg / 20.0;
     }
 
     return mgScore * data.pFactors[GamePhaseMg] + egScore * data.pFactors[GamePhaseEg];
@@ -40,6 +71,21 @@ static void updateSingleGradient(const TrainingData& data, GradientArray& gradie
     for (const auto& term : data.terms) {
         gradient[GamePhaseMg][term.index] += mgBase * term.weight;
         gradient[GamePhaseEg][term.index] += egBase * term.weight;
+    }
+
+    /* chain rule through the king safety:
+     * d/dw (-danger^2 / 720) = -2 * danger / 720 * x
+     * d/dw (-danger / 20)    = -1 / 20 * x (only while the danger is positive) */
+    for (size_t side = 0; side < data.safety.size(); side++) {
+        const auto danger = computeKingDanger(data.safety[side], params);
+        const bool mgCapped = danger.mg >= evaluation::s_maxKingDanger;
+        const double mgFactor = mgCapped ? 0.0 : -s_safetySigns[side] * 2.0 * danger.mg / 720.0;
+        const double egFactor = danger.eg > 0.0 ? -s_safetySigns[side] / 20.0 : 0.0;
+
+        for (const auto& term : data.safety[side]) {
+            gradient[GamePhaseMg][term.index] += mgBase * mgFactor * term.weight;
+            gradient[GamePhaseEg][term.index] += egBase * egFactor * term.weight;
+        }
     }
 }
 
@@ -131,6 +177,27 @@ static std::chrono::seconds estimateTimeLeft(const std::chrono::duration<double>
     return duration_cast<seconds>((s_epochs - epoch) * timeSpentEachEpoch);
 }
 
+/* all terms start from 0 except for the king safety terms
+ * the king danger is applied non-linearly and the gradient of danger^2 is 0 when there's no danger
+ * so the safety terms start from the current values to get the tuning going */
+static GradientArray initialParameters()
+{
+    GradientArray params {};
+    const auto* terms = reinterpret_cast<const evaluation::TermScore*>(&evaluation::s_terms);
+
+    size_t index = 0;
+    for (const auto& trace : evaluation::s_traceIterable) {
+        for (size_t i = 0; i < trace.traces.size(); i++, index++) {
+            if (trace.name.starts_with("safety")) {
+                params[GamePhaseMg][index] = terms[index].mg();
+                params[GamePhaseEg][index] = terms[index].eg();
+            }
+        }
+    }
+
+    return params;
+}
+
 /* sanity check of the tracing: with the current terms as parameters the linear evaluation
  * should reproduce the static evaluation (apart from integer rounding in the engine)
  * a large deviation means that a term is not traced correctly or that the scaling differs */
@@ -176,7 +243,7 @@ static void runGradientDescentTuning()
     const double K = s_useComputedK ? optimalK : s_kValue;
     fmt::println("Tuning with K: {:.4f}\n", K);
 
-    GradientArray params = {};
+    GradientArray params = initialParameters();
     GradientArray momentum = {};
     GradientArray velocity = {};
 

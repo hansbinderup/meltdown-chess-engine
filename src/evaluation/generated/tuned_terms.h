@@ -286,23 +286,6 @@ constexpr Terms s_terms = {
         TermScore(68, -25),
         TermScore(134, -30),
     },
-    .kingZone = {
-        TermScore(-2, -8),
-        TermScore(22, 1),
-        TermScore(31, -4),
-        TermScore(27, -7),
-        TermScore(9, -1),
-        TermScore(-17, 5),
-        TermScore(-45, 5),
-        TermScore(-77, 16),
-        TermScore(-153, 41),
-        TermScore(-225, 67),
-        TermScore(-298, 65),
-        TermScore(-176, -41),
-        TermScore(-80, -28),
-        TermScore(-26, -16),
-        TermScore(-1, -0),
-    },
     .kingAttackPawn = {
         TermScore(3, 38),
     },
@@ -344,20 +327,6 @@ constexpr Terms s_terms = {
         TermScore(-1, 3),
         TermScore(2, -1),
     },
-    .safeChecks = {
-        TermScore(0, 0),
-        TermScore(117, -4),
-        TermScore(40, 17),
-        TermScore(114, -10),
-        TermScore(46, 20),
-    },
-    .unsafeChecks = {
-        TermScore(38, -19),
-        TermScore(16, -2),
-        TermScore(19, 12),
-        TermScore(37, -6),
-        TermScore(10, 14),
-    },
     .pawnPushThreats = {
         TermScore(0, 0),
         TermScore(18, 27),
@@ -372,13 +341,6 @@ constexpr Terms s_terms = {
         TermScore(14, 33),
         TermScore(28, 9),
         TermScore(22, -55),
-    },
-    .kingZoneAttacks = {
-        TermScore(25, -12),
-        TermScore(28, -11),
-        TermScore(32, -7),
-        TermScore(16, -5),
-        TermScore(16, -12),
     },
     .backwardPawnPenalty = {
         TermScore(-2, -7),
@@ -397,6 +359,39 @@ constexpr Terms s_terms = {
         TermScore(-6, -46),
         TermScore(-43, -87),
         TermScore(0, 0),
+    },
+    .safetyAttackers = {
+        TermScore(0, 0),
+        TermScore(48, 5),
+        TermScore(24, 5),
+        TermScore(36, 5),
+        TermScore(30, 5),
+    },
+    .safetyAttacks = {
+        TermScore(40, 2),
+    },
+    .safetyWeakSquares = {
+        TermScore(38, 4),
+    },
+    .safetySafeChecks = {
+        TermScore(40, 2),
+        TermScore(110, 8),
+        TermScore(60, 5),
+        TermScore(85, 5),
+        TermScore(95, 6),
+    },
+    .safetyUnsafeChecks = {
+        TermScore(10, 1),
+        TermScore(10, 1),
+        TermScore(10, 1),
+        TermScore(10, 1),
+        TermScore(10, 1),
+    },
+    .safetyNoQueen = {
+        TermScore(-240, -20),
+    },
+    .safetyOffset = {
+        TermScore(-75, 10),
     },
     .psqtPawns = {
         TermScore(0, 0),

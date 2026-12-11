@@ -123,6 +123,19 @@ Linear evaluation vs static evaluation: avg deviation 0.799 | max deviation 1.96
 
 The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE` in the tuning build) or that the scaling differs.
 
+## King safety
+
+King safety is not linear: the `safety` terms are summed to a king danger score for each king, which is applied as:
+
+```
+mg: -max(danger, 0)^2 / 720
+eg: -max(danger, 0) / 20
+```
+
+The safety inputs are therefore traced for each king separately (`s_safetyTrace`) and the gradient is computed with the chain rule through the formula above.
+
+NOTE: the gradient of `danger^2` is zero when there's no danger, so the safety terms start from their current values in `tuned_terms.h` instead of 0.
+
 ## Validation
 
 Every `s_validationInterval`th position is kept out of the training and is only used to compute the validation error, which is printed next to the training error for each epoch.
