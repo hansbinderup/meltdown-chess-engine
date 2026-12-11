@@ -134,9 +134,6 @@ template<Player player>
     }
 }
 
-constexpr uint8_t pawnShieldSize = s_terms.pawnShieldBonus.size();
-constexpr uint8_t pawnStormSize = s_terms.pawnStormScore.size();
-
 /* registers the attacks of a single piece in the context - used by the terms that consume ctx
  * attacks: all attacked squares (including our own pieces)
  * moves:   attacked squares that are not occupied by our own pieces */
@@ -172,6 +169,67 @@ static inline TermScore getTempoScore(const BitBoard& board)
     return score;
 }
 
+/* king shelter and pawn storm - scored for the 3 files around our king (b-g files for the center file)
+ *
+ * shelter: distance from our king to our closest pawn ahead of it on each file (0: no pawn)
+ *          indexed by [king file][file][distance]
+ * storm:   distance from our king to their closest pawn ahead of it on each file (0: no pawn)
+ *          indexed by [blocked by our pawn][mirrored file][distance]
+ *
+ * NOTE: only uses kings and pawns, so it's part of the king-pawn cache */
+template<Player player>
+static inline TermScore getKingShelterScore(const BitBoard& board)
+{
+    TermScore score(0, 0);
+
+    constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
+    constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
+    constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
+
+    const auto kingPos = utils::lsbToPosition(board.pieces[ourKing]);
+    const int kingRow = kingPos / 8;
+    const int kingFile = kingPos % 8;
+    const int centerFile = std::clamp(kingFile, 1, 6);
+
+    /* all rows in front of our king */
+    uint64_t forwardRows = 0;
+    if constexpr (player == PlayerWhite) {
+        forwardRows = kingRow < 7 ? ~0ULL << ((kingRow + 1) * 8) : 0;
+    } else {
+        forwardRows = (1ULL << (kingRow * 8)) - 1;
+    }
+
+    /* closest pawn to our king -> lowest square for white, highest for black */
+    const auto closest = [](uint64_t pawns) -> BoardPosition {
+        if constexpr (player == PlayerWhite) {
+            return utils::lsbToPosition(pawns);
+        } else {
+            return static_cast<BoardPosition>(63 - std::countl_zero(pawns));
+        }
+    };
+
+    for (int file = centerFile - 1; file <= centerFile + 1; file++) {
+        const uint64_t fileMask = s_aFileMask << file;
+        const uint64_t ours = board.pieces[ourPawn] & fileMask & forwardRows;
+        const uint64_t theirs = board.pieces[theirPawn] & fileMask & forwardRows;
+
+        const BoardPosition ourPawnPos = ours ? closest(ours) : kingPos;
+        const BoardPosition theirPawnPos = theirs ? closest(theirs) : kingPos;
+        const uint8_t ourDistance = ours ? utils::verticalDistance(kingPos, ourPawnPos) : 0;
+        const uint8_t theirDistance = theirs ? utils::verticalDistance(kingPos, theirPawnPos) : 0;
+
+        const bool isKingFile = file == kingFile;
+        ADD_SCORE_INDEXED(kingShelter, isKingFile * 64 + file * 8 + ourDistance);
+
+        /* their pawn is blocked when it stands right in front of our closest pawn */
+        const bool blocked = ours && theirs && (utils::pushForwardFromPos<player>(ourPawnPos) & board.pieces[theirPawn] & fileMask);
+        const int mirroredFile = std::min(file, 7 - file);
+        ADD_SCORE_INDEXED(kingStorm, blocked * 32 + mirroredFile * 8 + theirDistance);
+    }
+
+    return score;
+}
+
 /* NOTE: this method should only score static king-pawn parameters (ie. only where king and pawn are involved - no threats etc) */
 template<Player player>
 static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContext& ctx)
@@ -197,6 +255,8 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
     if (ctx.kingZone[player] & theirPawns) {
         ADD_SCORE(kingAttackPawn);
     }
+
+    score += getKingShelterScore<player>(board);
 
     const uint64_t phalanxMask = utils::moveLeft(ourPawns) | utils::moveRight(ourPawns);
 
@@ -224,17 +284,6 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
                 const bool semiOpen = (theirPawns & core::s_fileMaskTable[pos]) == 0;
                 ADD_SCORE_INDEXED(backwardPawnPenalty, semiOpen);
             }
-        }
-
-        if (core::s_passedPawnMaskTable[player][ourKingPos] & square) {
-            const uint8_t shieldDistance = std::min(utils::verticalDistance(ourKingPos, pos), pawnShieldSize);
-            ADD_SCORE_INDEXED(pawnShieldBonus, shieldDistance - 1);
-        }
-
-        /* pawn storm -> advancing connected pawns together to apply pressure */
-        if (core::s_passedPawnMaskTable[opponent][theirKingPos] & square) {
-            const uint8_t shieldDistance = std::min(utils::verticalDistance(theirKingPos, pos), pawnStormSize);
-            ADD_SCORE_INDEXED(pawnStormScore, shieldDistance - 1);
         }
 
         /* apply score if pawn is protected by one of our own pawns */
