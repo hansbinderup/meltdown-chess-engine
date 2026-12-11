@@ -100,6 +100,41 @@ Next epoch the values will have changed, based on the above, and we repeat that 
 
 This means that each epoch would improve our evaluation - that is if our terms are actually useful and provide information about the given position. This is the job for us, humans :) (at least when not using NNUE..)
 
+## Mirroring the static evaluation
+
+The linear evaluation must compute the same score as the static evaluation - otherwise we tune a different function than the one the engine plays with.
+
+Besides the game phase, the static evaluation scales the score in two ways:
+
+```
+eg scale factor: the eg score is scaled for drawish endgames (see 'computeEgScaleFactor')
+fifty move rule: the score is scaled towards a draw as the halfmove clock increases
+```
+
+Both are applied in the static evaluation, so they're stored per position together with the phase (`pFactors`) and applied to the mg/eg scores in the linear evaluation and its gradient.
+
+NOTE: the eg scale factor depends on which side is winning, so it is computed with the current terms (from `tuned_terms.h`) when the training data is unpacked.
+
+When the training data has been unpacked, the tuner verifies this by running the linear evaluation with the current terms and comparing it to the static evaluation:
+
+```
+Linear evaluation vs static evaluation: avg deviation 0.799 | max deviation 1.964
+```
+
+The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE` in the tuning build) or that the scaling differs.
+
+## Validation
+
+Every `s_validationInterval`th position is kept out of the training and is only used to compute the validation error, which is printed next to the training error for each epoch.
+
+If the validation error stops improving (or increases) while the training error keeps dropping, the terms are overfitting the training data - eg. a table with too many entries for the amount of positions where they apply.
+
+## K
+
+The tuner computes the K that best fits the current evaluation and prints it. A computed K close to `s_kValue` means that the current terms are on the same scale as the K used for the tuning.
+
+By default, the tuning uses `s_kValue`. Setting `s_useComputedK` uses the computed K instead. NOTE: changing K changes the scale of all tuned values, so search margins (pruning, SEE thresholds etc.) might need to be retuned afterwards.
+
 ## Tuning parameters
 
 In the file `tuning_parameters.h` some constants have been defined.
@@ -108,6 +143,8 @@ The important ones for usage are:
 
 ```
 k: a constant that is applied to all values - should be adjusted based on the final tuning (if values are too high/low)
+use computed k: tune with the computed K instead of k
+validation interval: every n'th position is used for validation only
 lr: the learning rate. This is how aggressive the learning is.
 lr step rate: reduction of the learning rate for each given step
 lr drop rate: the amount of steps untill lr rate is reduced
