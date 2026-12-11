@@ -429,11 +429,11 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
 
         registerAttacks<player, Rook>(ctx, attacks, moves);
 
-        if (((ourPawns | theirPawns) & core::s_fileMaskTable[pos]) == 0)
-            ADD_SCORE(rookOpenFileBonus);
-
-        if ((ourPawns & core::s_fileMaskTable[pos]) == 0)
-            ADD_SCORE(rookSemiOpenFileBonus);
+        /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
+        if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {
+            const bool open = (theirPawns & core::s_fileMaskTable[pos]) == 0;
+            ADD_SCORE_INDEXED(rookFileBonus, open);
+        }
 
         if (square & row7Mask) {
             if ((theirPawns & row7Mask) || (theirKings & row8Mask)) {
@@ -483,11 +483,11 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
         ADD_SCORE_INDEXED(pieceValues, Queen);
         ADD_SCORE_INDEXED(psqtQueens, utils::relativePosition<player>(pos));
 
-        if (((ourPawns | theirPawns) & core::s_fileMaskTable[pos]) == 0)
-            ADD_SCORE(queenOpenFileBonus);
-
-        if ((ourPawns & core::s_fileMaskTable[pos]) == 0)
-            ADD_SCORE(queenSemiOpenFileBonus);
+        /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
+        if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {
+            const bool open = (theirPawns & core::s_fileMaskTable[pos]) == 0;
+            ADD_SCORE_INDEXED(queenFileBonus, open);
+        }
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
