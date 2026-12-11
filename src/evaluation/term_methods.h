@@ -765,6 +765,17 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
             ADD_SCORE_INDEXED(protectedPassedPawnBonus, row);
         }
 
+        /* safe path -> no square on the way to promotion is occupied or attacked by the opponent */
+        const uint64_t path = core::s_passedPawnMaskTable[player][pos] & core::s_fileMaskTable[pos];
+        if ((path & (board.occupation[opponent] | ctx.attacked[opponent])) == 0) {
+            ADD_SCORE_INDEXED(passedPawnSafePath, row);
+        }
+
+        /* connected passers -> another of our passed pawns on an adjacent file */
+        if (passedPawns & core::s_isolationMaskTable[pos]) {
+            ADD_SCORE_INDEXED(passedPawnConnected, row);
+        }
+
         /* pawn square rule https://www.chess.com/terms/square-rule-chess */
         const uint8_t promotionDistance = 7 - row;
         const uint8_t distanceToTheirKing = utils::absoluteDistance(pos, theirKingPos);
