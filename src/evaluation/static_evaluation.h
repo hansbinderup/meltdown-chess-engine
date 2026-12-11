@@ -44,7 +44,6 @@ public:
     {
         TermScore score(0, 0);
 
-        m_phase = 0;
         auto ctx = prepareContext(board);
 
         /* terms that are not using ctx */
@@ -58,10 +57,10 @@ public:
 #endif
 
         /* piece scores - should be computed first as they populate ctx */
-        APPLY_SCORE(getKnightScore, board, ctx, m_phase);
-        APPLY_SCORE(getBishopScore, board, ctx, m_phase);
-        APPLY_SCORE(getRookScore, board, ctx, m_phase);
-        APPLY_SCORE(getQueenScore, board, ctx, m_phase);
+        APPLY_SCORE(getKnightScore, board, ctx);
+        APPLY_SCORE(getBishopScore, board, ctx);
+        APPLY_SCORE(getRookScore, board, ctx);
+        APPLY_SCORE(getQueenScore, board, ctx);
         APPLY_SCORE(getKingScore, board, ctx);
 
         /* terms that consume ctx */
@@ -73,15 +72,14 @@ public:
         /* must be applied last as it depends on the eg score of all other terms */
         score += getComplexityScore(board, score);
 
-        /* promotions can add pieces beyond the starting material - cap the phase */
-        m_phase = std::min(m_phase, s_middleGamePhase);
+        const uint8_t phase = computeGamePhase(board);
 
         const uint8_t scaleFactor = computeEgScaleFactor(board, score);
 #ifdef TUNING
         /* the tuner needs the exact scaling of the eg score to mirror this evaluation */
         m_lastScaleFactor = scaleFactor;
 #endif
-        const Score phasedScore = score.phaseScore(m_phase, scaleFactor);
+        const Score phasedScore = score.phaseScore(phase, scaleFactor);
 
         /* scale towards a draw as we approach the fifty move rule - helps making progress
          * when winning and recognizing shuffling positions as drawish */
@@ -240,9 +238,6 @@ private:
     }
 
     KingPawnCache m_kpCache {};
-
-    /* just default to something sensible - will be updated whenver we perform an eval */
-    uint8_t m_phase {};
 
 #ifdef TUNING
     uint8_t m_lastScaleFactor { ScaleFactor::Normal };
