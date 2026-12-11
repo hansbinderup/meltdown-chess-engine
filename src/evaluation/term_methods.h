@@ -307,11 +307,12 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
             /* always apply bonus to passeds pawn */
             ADD_SCORE_INDEXED(passedPawnBonus, row);
 
-            /* king pawn distance score -> apply score based on distance to our/their king */
+            /* king pawn distance score -> apply score based on distance to our/their king
+             * indexed by [row][distance] as the kings matter more the further the pawn is advanced */
             const uint8_t ourKingDistance = utils::absoluteDistance(pos, ourKingPos);
             const uint8_t theirKingDistance = utils::absoluteDistance(pos, theirKingPos);
-            ADD_SCORE_INDEXED(passersOurKingDistance, ourKingDistance);
-            ADD_SCORE_INDEXED(passersTheirKingDistance, theirKingDistance);
+            ADD_SCORE_INDEXED(passersOurKingDistance, row * 8 + ourKingDistance);
+            ADD_SCORE_INDEXED(passersTheirKingDistance, row * 8 + theirKingDistance);
         } else {
             /* pawns that are not already considered passed pawns might be considered as candidates */
             const uint64_t pushedPos = utils::pushForwardFromPos<player>(pos);
