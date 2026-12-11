@@ -8,10 +8,13 @@
 
 #include "fmt/base.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 namespace tuner {
 
@@ -26,12 +29,19 @@ using GradientArray = std::array<std::array<double, s_nTerms>, s_gamePhases>;
 using Terms = std::vector<Term>;
 using PFactors = std::array<double, s_gamePhases>;
 
+/* NOTE: pFactors hold everything the evaluation multiplies the mg and eg scores with
+ * ie. game phase, eg scale factor and fifty move scaling - this way the linear evaluation
+ * and its gradient mirror the static evaluation exactly */
 struct TrainingData {
     double result;
-    int16_t phase;
     Terms terms;
     PFactors pFactors;
-    evaluation::TermScore eval = evaluation::TermScore(0, 0);
+    double staticEval; /* static evaluation (white's perspective) with the current terms - used to compute K */
+};
+
+struct TrainingSet {
+    std::vector<TrainingData> training;
+    std::vector<TrainingData> validation;
 };
 
 Terms createTerms()
@@ -78,23 +88,35 @@ inline std::optional<double> parseResult(std::string_view sv)
     return std::nullopt;
 }
 
-inline uint8_t computePhase(const BitBoard& board)
+inline PFactors computePFactors(const BitBoard& board, uint8_t scaleFactor)
 {
-    return evaluation::computeGamePhase(board);
+    const double phase = evaluation::computeGamePhase(board);
+    const double mgFactor = phase / s_middleGamePhase;
+    const double egFactor = (s_middleGamePhase - phase) / s_middleGamePhase
+        * scaleFactor / evaluation::ScaleFactor::Normal;
+
+    /* same scaling towards a draw as the static evaluation applies for the fifty move rule */
+    const double fiftyMoveFactor = (200.0 - std::min<int>(board.halfMoves, 100)) / 200.0;
+
+    return { mgFactor * fiftyMoveFactor, egFactor * fiftyMoveFactor };
 }
 
-inline bool unpackTrainingData(std::array<TrainingData, s_positions>& data)
+inline std::optional<TrainingSet> unpackTrainingData()
 {
     if (!std::filesystem::exists(trainingDataPath)) {
         fmt::println("{} does not exist. Run 'download-training-data.sh' from the 'tuner/scripts' directory", trainingDataPath);
-        return false;
+        return std::nullopt;
     }
 
     std::ifstream file(trainingDataPath.data());
     if (!file) {
         fmt::println("{} could not be opened. Run 'download-training-data.sh' from the 'tuner/scripts' directory", trainingDataPath);
-        return false;
+        return std::nullopt;
     }
+
+    TrainingSet set;
+    set.training.reserve(s_positions - s_positions / s_validationInterval);
+    set.validation.reserve(s_positions / s_validationInterval + 1);
 
     const size_t printInterval = s_positions / 10;
     size_t count = 0;
@@ -102,42 +124,43 @@ inline bool unpackTrainingData(std::array<TrainingData, s_positions>& data)
     evaluation::StaticEvaluation staticEval {};
 
     std::string line;
-    while (std::getline(file, line)) {
+    while (count < s_positions && std::getline(file, line)) {
         /* trace should always be reset between each evaluation */
         evaluation::s_trace = {};
 
         const auto board = parsing::FenParser::parse(line);
         const auto res = parseResult(line);
 
-        if (board.has_value() && res.has_value()) {
-            std::ignore = staticEval.get(*board);
-
-            const uint8_t phase = computePhase(*board);
-            const PFactors pFactors { phase / 24.0, (24.0 - phase) / 24.0 };
-
-            /* NOTE: must be called after static evaluation to reflect weights of that given eval */
-            const auto terms = createTerms();
-
-            TrainingData t = {
-                .result = *res,
-                .phase = phase,
-                .terms = std::move(terms),
-                .pFactors = std::move(pFactors),
-                /* NOTE: the eval is set to zero to ensure we get a "clean slate" whenever we run a tuning */
-                .eval = evaluation::TermScore(0, 0),
-            };
-
-            data[count] = std::move(t);
+        if (!board.has_value() || !res.has_value()) {
+            fmt::println("skipping invalid line: {}", line);
+            continue;
         }
 
-        if (count++ % printInterval == 0) {
+        const Score score = staticEval.get(*board);
+
+        TrainingData t = {
+            .result = *res,
+            /* NOTE: must be called after static evaluation to reflect weights of that given eval */
+            .terms = createTerms(),
+            /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
+            .pFactors = computePFactors(*board, staticEval.getLastScaleFactor()),
+            .staticEval = static_cast<double>(board->player == PlayerWhite ? score : -score),
+        };
+
+        if (count % s_validationInterval == 0) {
+            set.validation.push_back(std::move(t));
+        } else {
+            set.training.push_back(std::move(t));
+        }
+
+        if (++count % printInterval == 0) {
             fmt::println("unpacked {:.0f}%..", (100.f / s_positions) * count);
         }
-
-        if (count >= s_positions)
-            break;
     }
 
-    return true;
+    fmt::println("unpacked {} positions: {} training, {} validation",
+        count, set.training.size(), set.validation.size());
+
+    return set;
 }
 }

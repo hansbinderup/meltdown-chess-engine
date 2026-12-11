@@ -15,52 +15,47 @@ double sigmoid(double K, double E)
     return 1.0 / (1.0 + exp(-K * E / 400.0));
 }
 
-double linearEvaluation(const TrainingData& data, const GradientArray& params, evaluation::TermScore score)
+double linearEvaluation(const TrainingData& data, const GradientArray& params)
 {
-    int16_t mgScore = score.mg();
-    int16_t egScore = score.eg();
+    double mgScore = 0.0;
+    double egScore = 0.0;
 
-    for (size_t i = 0; i < data.terms.size(); i++) {
-        const double weight = static_cast<double>(data.terms[i].weight);
-        const uint16_t index = data.terms[i].index;
-
-        mgScore += weight * params[GamePhaseMg][index];
-        egScore += weight * params[GamePhaseEg][index];
+    for (const auto& term : data.terms) {
+        mgScore += term.weight * params[GamePhaseMg][term.index];
+        egScore += term.weight * params[GamePhaseEg][term.index];
     }
 
-    return ((data.phase * mgScore) + (egScore * (s_middleGamePhase - data.phase))) / static_cast<double>(s_middleGamePhase);
+    return mgScore * data.pFactors[GamePhaseMg] + egScore * data.pFactors[GamePhaseEg];
 }
 
 static void updateSingleGradient(const TrainingData& data, GradientArray& gradient, const GradientArray& params, double K)
 {
-    const double E = linearEvaluation(data, params, data.eval);
+    const double E = linearEvaluation(data, params);
     const double S = sigmoid(K, E);
     const double X = (data.result - S) * S * (1 - S);
 
-    double mgBase = X * data.pFactors[GamePhaseMg];
-    double egBase = X * data.pFactors[GamePhaseEg];
+    const double mgBase = X * data.pFactors[GamePhaseMg];
+    const double egBase = X * data.pFactors[GamePhaseEg];
 
-    for (size_t i = 0; i < data.terms.size(); i++) {
-        const auto weight = data.terms[i].weight;
-        const size_t index = data.terms[i].index;
-
-        gradient[GamePhaseMg][index] += mgBase * weight;
-        gradient[GamePhaseEg][index] += egBase * weight;
+    for (const auto& term : data.terms) {
+        gradient[GamePhaseMg][term.index] += mgBase * term.weight;
+        gradient[GamePhaseEg][term.index] += egBase * term.weight;
     }
 }
 
-static void computeGradient(std::array<TrainingData, s_positions>& data, GradientArray& gradient, const GradientArray& params, double K)
+static void computeGradient(const std::vector<TrainingData>& data, GradientArray& gradient, const GradientArray& params, double K)
 {
     // clang-format off
     #pragma omp parallel shared(gradient)
     {
         GradientArray local = {};
 
-        #pragma omp for schedule(static, s_positions / s_threads)
-        for (auto& d : data) {
+        #pragma omp for schedule(static)
+        for (const auto& d : data) {
             updateSingleGradient(d, local, params, K);
         }
 
+        #pragma omp critical
         for (size_t i = 0; i < s_nTerms; i++) {
             gradient[GamePhaseMg][i] += local[GamePhaseMg][i];
             gradient[GamePhaseEg][i] += local[GamePhaseEg][i];
@@ -69,21 +64,63 @@ static void computeGradient(std::array<TrainingData, s_positions>& data, Gradien
     // clang-format on
 }
 
-static double TunedEvaluationErrors(std::array<TrainingData, s_positions>& data, const GradientArray& params, double K)
+static double tunedEvaluationError(const std::vector<TrainingData>& data, const GradientArray& params, double K)
 {
     double total = 0.0;
 
     // clang-format off
-    #pragma omp parallel shared(total)
-    {
-        #pragma omp for schedule(static, s_positions / s_threads) reduction(+ : total)
-        for ( auto& d : data) {
-            total += pow(d.result - sigmoid(K, linearEvaluation(d, params, d.eval)), 2);
-        }
+    #pragma omp parallel for schedule(static) reduction(+ : total)
+    for (const auto& d : data) {
+        total += pow(d.result - sigmoid(K, linearEvaluation(d, params)), 2);
     }
     // clang-format on
 
-    return total / (double)data.size();
+    return total / static_cast<double>(data.size());
+}
+
+static double staticEvaluationError(const std::vector<TrainingData>& data, double K)
+{
+    double total = 0.0;
+
+    // clang-format off
+    #pragma omp parallel for schedule(static) reduction(+ : total)
+    for (const auto& d : data) {
+        total += pow(d.result - sigmoid(K, d.staticEval), 2);
+    }
+    // clang-format on
+
+    return total / static_cast<double>(data.size());
+}
+
+/* find the K that minimizes the error of the current static evaluation
+ * refines the search with smaller and smaller steps around the best K found so far */
+static double computeOptimalK(const std::vector<TrainingData>& data)
+{
+    constexpr double rate = 10.0;
+    constexpr int iterations = 4;
+
+    double start = 0.0;
+    double end = 10.0;
+    double step = 1.0;
+    double best = staticEvaluationError(data, start);
+    double bestK = start;
+
+    for (int i = 0; i < iterations; i++) {
+        for (double k = start; k <= end; k += step) {
+            const double error = staticEvaluationError(data, k);
+            if (error <= best) {
+                best = error;
+                bestK = k;
+            }
+        }
+
+        start = std::max(bestK - step, 0.0);
+        end = bestK + step;
+        step /= rate;
+    }
+
+    fmt::println("Optimal K for the current evaluation: {:.4f} (error: {:.8f})", bestK, best);
+    return bestK;
 }
 
 static std::chrono::seconds estimateTimeLeft(const std::chrono::duration<double> timeSpent, size_t epoch)
@@ -94,30 +131,66 @@ static std::chrono::seconds estimateTimeLeft(const std::chrono::duration<double>
     return duration_cast<seconds>((s_epochs - epoch) * timeSpentEachEpoch);
 }
 
+/* sanity check of the tracing: with the current terms as parameters the linear evaluation
+ * should reproduce the static evaluation (apart from integer rounding in the engine)
+ * a large deviation means that a term is not traced correctly or that the scaling differs */
+static void verifyLinearEvaluation(const std::vector<TrainingData>& data)
+{
+    GradientArray current {};
+    const auto* terms = reinterpret_cast<const evaluation::TermScore*>(&evaluation::s_terms);
+    for (size_t i = 0; i < s_nTerms; i++) {
+        current[GamePhaseMg][i] = terms[i].mg();
+        current[GamePhaseEg][i] = terms[i].eg();
+    }
+
+    double totalDeviation = 0.0;
+    double maxDeviation = 0.0;
+
+    // clang-format off
+    #pragma omp parallel for schedule(static) reduction(+ : totalDeviation) reduction(max : maxDeviation)
+    for (const auto& d : data) {
+        const double deviation = std::abs(linearEvaluation(d, current) - d.staticEval);
+        totalDeviation += deviation;
+        maxDeviation = std::max(maxDeviation, deviation);
+    }
+    // clang-format on
+
+    fmt::println("Linear evaluation vs static evaluation: avg deviation {:.3f} | max deviation {:.3f}",
+        totalDeviation / static_cast<double>(data.size()), maxDeviation);
+}
+
 static void runGradientDescentTuning()
 {
     using namespace std::chrono;
 
-    std::array<tuner::TrainingData, s_positions> trainingData {};
-    bool res = tuner::unpackTrainingData(trainingData);
-    if (!res) {
+    const auto trainingSet = tuner::unpackTrainingData();
+    if (!trainingSet.has_value() || trainingSet->training.empty() || trainingSet->validation.empty()) {
         exit(1);
     }
+
+    const auto& trainingData = trainingSet->training;
+    const auto& validationData = trainingSet->validation;
+
+    verifyLinearEvaluation(trainingData);
+    const double optimalK = computeOptimalK(trainingData);
+    const double K = s_useComputedK ? optimalK : s_kValue;
+    fmt::println("Tuning with K: {:.4f}\n", K);
 
     GradientArray params = {};
     GradientArray momentum = {};
     GradientArray velocity = {};
 
     const auto startTime = steady_clock::now();
+    const double positions = static_cast<double>(trainingData.size());
 
     for (size_t epoch = 1; epoch < s_epochs + 1; epoch++) {
         GradientArray gradient {};
 
-        computeGradient(trainingData, gradient, params, s_kValue);
+        computeGradient(trainingData, gradient, params, K);
 
         for (size_t i = 0; i < s_nTerms; i++) {
-            const double mg_grad = (-s_kValue / 200.0) * gradient[GamePhaseMg][i] / s_positions;
-            const double eg_grad = (-s_kValue / 200.0) * gradient[GamePhaseEg][i] / s_positions;
+            const double mg_grad = (-K / 200.0) * gradient[GamePhaseMg][i] / positions;
+            const double eg_grad = (-K / 200.0) * gradient[GamePhaseEg][i] / positions;
 
             momentum[GamePhaseMg][i] = s_beta1 * momentum[GamePhaseMg][i] + (1.0 - s_beta1) * mg_grad;
             momentum[GamePhaseEg][i] = s_beta1 * momentum[GamePhaseEg][i] + (1.0 - s_beta1) * eg_grad;
@@ -129,17 +202,18 @@ static void runGradientDescentTuning()
             params[GamePhaseEg][i] -= s_learningRate * momentum[GamePhaseEg][i] / (1e-8 + sqrt(velocity[GamePhaseEg][i]));
         }
 
-        double error = TunedEvaluationErrors(trainingData, params, s_kValue);
+        const double trainingError = tunedEvaluationError(trainingData, params, K);
+        const double validationError = tunedEvaluationError(validationData, params, K);
 
         const duration<double> timeSpent = steady_clock::now() - startTime;
         const auto timeLeft = estimateTimeLeft(timeSpent, epoch);
         const double progress = 100.0 / s_epochs * epoch;
 
-        fmt::println("Epoch: {} [{:.2f}%] | err: {:.8f} | elapsed: {:%M:%S} | eta: {:%M:%S}",
-            epoch, progress, error, duration_cast<seconds>(timeSpent), timeLeft);
+        fmt::println("Epoch: {} [{:.2f}%] | err: {:.8f} | val err: {:.8f} | elapsed: {:%M:%S} | eta: {:%M:%S}",
+            epoch, progress, trainingError, validationError, duration_cast<seconds>(timeSpent), timeLeft);
 
         if (epoch % s_parameterPrintRate == 0) {
-            prettyPrintToFile(params, epoch, error);
+            prettyPrintToFile(params, epoch, K, trainingError, validationError);
         }
     }
 }
