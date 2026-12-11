@@ -461,6 +461,17 @@ constexpr Terms s_terms = {
     .knightShelterBonus = {
         TermScore(9, 17),
     },
+    .knightClosedness = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+    },
     .bishopMobilityScore = {
         TermScore(76, 61),
         TermScore(89, 80),
@@ -516,6 +527,17 @@ constexpr Terms s_terms = {
         TermScore(182, 307),
         TermScore(175, 310),
         TermScore(163, 311),
+    },
+    .rookClosedness = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
     },
     .queenMobilityScore = {
         TermScore(385, 144),
