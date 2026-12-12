@@ -95,7 +95,9 @@ public:
 
     constexpr bool getBestMoveAsync(const BitBoard& board, std::optional<uint8_t> depthInput = std::nullopt)
     {
-        return m_threadPool.submit([this, board, depthInput] {
+        /* the castling setup is per thread - the search thread uses the one of the caller */
+        return m_threadPool.submit([this, board, depthInput, castling = core::s_castling] {
+            core::s_castling = castling;
             const auto move = getBestMove(board, depthInput);
 
             if (m_killed.load(std::memory_order_relaxed))
@@ -210,7 +212,8 @@ private:
 
         m_activeHelpers.store(helpers.size(), std::memory_order_relaxed);
         for (auto& helper : helpers) {
-            [[maybe_unused]] const bool started = m_threadPool.submit([this, helper, depth, board] {
+            [[maybe_unused]] const bool started = m_threadPool.submit([this, helper, depth, board, castling = core::s_castling] {
+                core::s_castling = castling;
                 iterativeDeepening(*helper, false, depth, board);
 
                 if (m_activeHelpers.fetch_sub(1, std::memory_order_acq_rel) == 1) {

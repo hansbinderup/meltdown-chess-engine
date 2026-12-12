@@ -9,6 +9,7 @@
 
 #include "core/bit_board.h"
 #include "core/board_defs.h"
+#include "core/castling.h"
 
 namespace movegen {
 
@@ -105,55 +106,38 @@ constexpr static inline void generateKingMoves(ValidMoves& validMoves, uint64_t 
     });
 }
 
-constexpr static inline void generateCastlingMovesWhite(ValidMoves& validMoves, const BitBoard& board, uint64_t attacks)
+template<Player player>
+constexpr static inline void generateCastlingMove(ValidMoves& validMoves, uint64_t occupation, uint64_t attacks, CastleType castle)
 {
-    constexpr uint64_t queenSideAttackMask { 0x1cULL }; // 0b11100 - fields that can block castling if attacked
-    constexpr uint64_t kingSideAttackMask { 0x70ULL }; // 0b1110000 - fields that can block castling if attacked
-    constexpr uint64_t queenSideOccupationMask { 0xeULL }; // 0b1110 - fields that can block castling if occupied
-    constexpr uint64_t kingSideOccupationMask { 0x60ULL }; // 0b1100000 - fields that can block castling if occupied
+    const auto& config = core::s_castling;
+    const uint8_t index = core::castleIndex(castle);
 
-    const uint64_t occupation = board.occupation[Both];
-
-    // Queen side castling
-    if (board.castlingRights & CastleWhiteQueenSide) {
-        // Pieces in the way - castling not allowed
-        if (!(occupation & queenSideOccupationMask) && !(attacks & queenSideAttackMask)) {
-            validMoves.addMove(Move::createCastle(E1, C1, CastleWhiteQueenSide));
-        }
-    }
-
-    // King side castling
-    if (board.castlingRights & CastleWhiteKingSide) {
-        // Pieces in the way - castling not allowed
-        if (!(occupation & kingSideOccupationMask) && !(attacks & kingSideAttackMask)) {
-            validMoves.addMove(Move::createCastle(E1, G1, CastleWhiteKingSide));
-        }
+    /* pieces in the way or king passing attacked squares - castling not allowed
+     * NOTE: in Chess960 the castling rook can block an attack on the king destination. This is
+     *       caught by the legality check after the move, like for all other king moves */
+    if (!(occupation & config.emptyMask[index]) && !(attacks & config.safeMask[index])) {
+        validMoves.addMove(Move::createCastle(config.kingFrom[index], core::s_castleKingTo[index], castle));
     }
 }
 
-constexpr static inline void generateCastlingMovesBlack(ValidMoves& validMoves, const BitBoard& board, uint64_t attacks)
+template<Player player>
+constexpr static inline void generateCastlingMoves(ValidMoves& validMoves, const BitBoard& board, uint64_t attacks)
 {
-    constexpr uint64_t queenSideAttackMask { 0x1cULL << s_eightRow };
-    constexpr uint64_t kingSideAttackMask { 0x70ULL << s_eightRow };
-    constexpr uint64_t queenSideOccupationMask { 0xeULL << s_eightRow };
-    constexpr uint64_t kingSideOccupationMask { 0x60ULL << s_eightRow };
+    constexpr CastleType queenSide = player == PlayerWhite ? CastleWhiteQueenSide : CastleBlackQueenSide;
+    constexpr CastleType kingSide = player == PlayerWhite ? CastleWhiteKingSide : CastleBlackKingSide;
+
+    if (!(board.castlingRights & (queenSide | kingSide))) {
+        return;
+    }
 
     const uint64_t occupation = board.occupation[Both];
 
-    // Queen side castling
-    if (board.castlingRights & CastleBlackQueenSide) {
-        // Pieces in the way - castling not allowed
-        if (!(occupation & queenSideOccupationMask) && !(attacks & queenSideAttackMask)) {
-            validMoves.addMove(Move::createCastle(E8, C8, CastleBlackQueenSide));
-        }
+    if (board.castlingRights & queenSide) {
+        generateCastlingMove<player>(validMoves, occupation, attacks, queenSide);
     }
 
-    // King side castling
-    if (board.castlingRights & CastleBlackKingSide) {
-        // Pieces in the way - castling not allowed
-        if (!(occupation & kingSideOccupationMask) && !(attacks & kingSideAttackMask)) {
-            validMoves.addMove(Move::createCastle(E8, G8, CastleBlackKingSide));
-        }
+    if (board.castlingRights & kingSide) {
+        generateCastlingMove<player>(validMoves, occupation, attacks, kingSide);
     }
 }
 
@@ -232,10 +216,6 @@ constexpr static inline void getCastlingMoves(ValidMoves& validMoves, const BitB
         return;
     }
 
-    if constexpr (player == PlayerWhite) {
-        generateCastlingMovesWhite(validMoves, board, attacks);
-    } else {
-        generateCastlingMovesBlack(validMoves, board, attacks);
-    }
+    generateCastlingMoves<player>(validMoves, board, attacks);
 }
 }
