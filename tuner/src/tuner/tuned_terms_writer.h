@@ -1,24 +1,31 @@
 #pragma once
 
-#include "training_data.h"
-#include "tuning_parameters.h"
+/* writes the tuned parameters as meltdown's tuned_terms.h */
+
+#include "meltune/tuner.h"
 
 #include <fmt/base.h>
+#include <fmt/chrono.h>
 #include <fmt/ostream.h>
 
+#include <chrono>
+#include <cmath>
 #include <fstream>
+#include <string>
 
-void prettyPrintToFile(const tuner::GradientArray& params, size_t epochs, double error)
+namespace tuner {
+
+inline void writeTunedTerms(const std::string& path, const meltune::Layout& layout, const meltune::Result& result, const meltune::Config& config)
 {
     using namespace std::chrono;
 
-    auto now = floor<minutes>(system_clock::now());
-    auto t = system_clock::to_time_t(now);
-    std::tm tm = *std::localtime(&t);
+    const auto now = floor<minutes>(system_clock::now());
+    const auto t = system_clock::to_time_t(now);
+    const std::tm tm = *std::localtime(&t);
 
-    std::ofstream file(GENERATED_FILE, std::ios::binary | std::ios::trunc); // overwrite the file
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file) {
-        fmt::print(stderr, "Failed to open output file");
+        fmt::println(stderr, "Failed to open {}", path);
         return;
     }
 
@@ -34,6 +41,7 @@ void prettyPrintToFile(const tuner::GradientArray& params, size_t epochs, double
      ▸ Learning Rate    = {:.2f}
      ▸ Epochs           = {}
      ▸ Error            = {:.8f}
+     ▸ Validation error = {:.8f}
    -----------------------------------------------------------
    See the 'tuner/' for more information on how to generate
    =========================================================== */
@@ -44,23 +52,20 @@ namespace evaluation {{
 
 )cpp",
         tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900, tm.tm_hour, tm.tm_min,
-        tuner::s_kValue, tuner::s_learningRate, epochs, error);
+        result.K, config.schedule.learningRate, result.epoch, result.trainLoss, result.validationLoss);
 
     fmt::print(file, "\nconstexpr Terms s_terms = {{\n");
 
-    size_t index = 0;
-    for (const auto& trace : evaluation::s_traceIterable) {
-        fmt::print(file, "    .{} = {{ ", trace.name);
-        for (size_t i = 0; i < trace.traces.size(); ++i) {
-            fmt::print(file, "TermScore({}, {}), ",
-                std::round(params[GamePhaseMg][index]),
-                std::round(params[GamePhaseEg][index]));
-            ++index;
+    const size_t P = layout.parameters();
+    for (const auto& table : layout.tables) {
+        fmt::print(file, "    .{} = {{ ", table.name);
+        for (size_t i = table.offset; i < table.offset + table.size; i++) {
+            fmt::print(file, "TermScore({}, {}), ", std::round(result.params[i]) + 0.0, std::round(result.params[P + i]) + 0.0);
         }
         fmt::print(file, "}},\n");
     }
 
     fmt::print(file, "}};\n}}");
+}
 
-    fmt::println("Results have been written to {}", GENERATED_FILE);
 }

@@ -75,6 +75,10 @@ public:
         m_phase = std::min(m_phase, s_middleGamePhase);
 
         const uint8_t scaleFactor = computeEgScaleFactor(board, score);
+#ifdef TUNING
+        /* the tuner needs the exact scaling of the eg score to mirror this evaluation */
+        m_lastScaleFactor = scaleFactor;
+#endif
         const Score phasedScore = score.phaseScore(m_phase, scaleFactor);
 
         /* scale towards a draw as we approach the fifty move rule - helps making progress
@@ -98,6 +102,14 @@ public:
         /* we need to apply the correct sign to the score based on whose turn it is */
         return ply % 2 == 0 ? score : -score;
     }
+
+#ifdef TUNING
+    /* eg scale factor applied by the latest call to get() */
+    uint8_t getLastScaleFactor() const
+    {
+        return m_lastScaleFactor;
+    }
+#endif
 
 private:
     TermContext prepareContext(const BitBoard& board) const
@@ -228,6 +240,10 @@ private:
 
     /* just default to something sensible - will be updated whenver we perform an eval */
     uint8_t m_phase {};
+
+#ifdef TUNING
+    uint8_t m_lastScaleFactor { ScaleFactor::Normal };
+#endif
 };
 
 }

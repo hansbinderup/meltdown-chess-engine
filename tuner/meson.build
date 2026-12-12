@@ -1,4 +1,4 @@
-omp_dep = dependency('openmp', required: true)
+threads_dep = dependency('threads')
 
 # create a strong link to the provided files - this makes the build and scripts very flexible
 training_data_path = meson.current_source_dir() / 'training-data/lichess-big3-resolved.book'
@@ -10,10 +10,9 @@ add_project_arguments(
   language: 'cpp'
 )
 
+# meltdown's evaluation traced into meltune
 tuner = executable('meltdown-tuner',
            'src/main.cpp',
            install : true,
            include_directories: 'src',
-           dependencies: [meltdown_dep, omp_dep])
-
-test('tuner', tuner)
+           dependencies: [meltdown_dep, threads_dep])
