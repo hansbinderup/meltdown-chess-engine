@@ -113,6 +113,12 @@ public:
         });
     }
 
+    /* score of the best move of the last search (from the side to move's perspective) */
+    constexpr Score getLastScore() const
+    {
+        return m_lastScore;
+    }
+
     void onPonderHit(const BitBoard& board)
     {
         if (m_ponderingEnabled) {
@@ -311,6 +317,7 @@ private:
                             /* report the new PV, so the last reported PV matches the best move */
                             interface::printSearchInfo(m_searchers.front(), searcher.getRootBestScore(), d, getNodes(), getTbHits());
                             m_ponderMove = searcher.getPonderMove();
+                            m_lastScore = searcher.getRootBestScore();
                             return rootBestMove.value();
                         }
                     }
@@ -327,6 +334,7 @@ private:
                     bestMove = searcher.getPvMove();
 
                     if (isMain) {
+                        m_lastScore = score;
                         interface::printSearchInfo(m_searchers.front(), score, d, getNodes(), getTbHits());
                         m_ponderMove = searcher.getPonderMove();
                         TimeManager::updateMoveStability(bestMove, score, pvMoveNodeFraction(bestMove));
@@ -353,5 +361,8 @@ private:
     bool m_isPondering { false };
     bool m_ponderingEnabled { false };
     std::optional<movegen::Move> m_ponderMove {};
+
+    /* score of the best move of the last search (from the side to move's perspective) */
+    Score m_lastScore {};
 };
 }

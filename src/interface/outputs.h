@@ -21,6 +21,9 @@ namespace {
 
 static inline bool s_isPrettyPrintEnabled = s_prettyPrintSupported;
 
+/* search info can be disabled when searching internally, eg. when generating training data */
+static inline bool s_isSearchInfoEnabled = true;
+
 inline void printSearchInfoUci(std::shared_ptr<search::Searcher> searcher, Score score, uint8_t currentDepth, uint64_t nodes, uint64_t tbHits)
 {
     const auto timeDiff = TimeManager::timeElapsedMs().count();
@@ -167,6 +170,11 @@ inline void setPrettyPrintEnabled(bool enabled)
     }
 }
 
+inline void setSearchInfoEnabled(bool enabled)
+{
+    s_isSearchInfoEnabled = enabled;
+}
+
 inline bool getPrettyPrintEnabled()
 {
     return s_isPrettyPrintEnabled;
@@ -218,6 +226,10 @@ inline void printEngineInfo()
 
 inline void printSearchInfo(std::shared_ptr<search::Searcher> searcher, Score score, uint8_t currentDepth, uint64_t nodes, uint64_t tbHits)
 {
+    if (!s_isSearchInfoEnabled) {
+        return;
+    }
+
     if (s_isPrettyPrintEnabled) {
         printSearchInfoPretty(searcher, score, currentDepth, nodes, tbHits);
     } else {

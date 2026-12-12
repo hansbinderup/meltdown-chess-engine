@@ -1,0 +1,430 @@
+#pragma once
+
+#include "core/move_handling.h"
+#include "core/transposition.h"
+#include "evaluation/evaluator.h"
+#include "evaluation/static_evaluation.h"
+#include "interface/outputs.h"
+#include "parsing/fen_parser.h"
+#include "parsing/piece_parsing.h"
+#include "syzygy/syzygy.h"
+
+#include <fmt/format.h>
+#include <fmt/os.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tools {
+
+/* generates training data for the tuner by playing self-play games
+ *
+ * each game starts with a few random moves and is played with a fixed amount of nodes per move
+ * quiet positions are recorded and labelled with the result of the game - a sample of them is
+ * written to the output file in the tuner's format: "<fen> [<result>] <score>"
+ *   result: 1.0 (white won), 0.5 (draw) or 0.0 (black won)
+ *   score:  search score from white's perspective (for blended labels)
+ *
+ * after each game a line of json with stats about the game is printed - used by the datagen tool
+ * NOTE: the transposition table and the time manager are static, so only one game can be played
+ *       per process - run multiple processes with different seeds to generate in parallel */
+struct DatagenConfig {
+    std::string output { "datagen.book" };
+    uint64_t games { 1000 };
+    uint64_t seed { 1 };
+
+    /* soft node limit per move - picked randomly between min and max for each game */
+    uint64_t minNodes { 5000 };
+    uint64_t maxNodes { 5000 };
+
+    /* amount of random moves played from the start position */
+    uint8_t minRandomPlies { 6 };
+    uint8_t maxRandomPlies { 10 };
+
+    /* max amount of recorded positions for each game */
+    uint16_t positionsPerGame { 10 };
+
+    /* the opening is discarded if the position after the random moves is too unbalanced */
+    Score maxOpeningScore { 150 };
+
+    /* positions with a score beyond this are already decided and are not recorded */
+    Score maxRecordScore { 1500 };
+
+    /* win adjudication: |score| >= winScore for winPlies consecutive plies */
+    Score winScore { 800 };
+    uint16_t winPlies { 8 };
+
+    /* draw adjudication: |score| <= drawScore for drawPlies consecutive plies after drawMinPly */
+    Score drawScore { 10 };
+    uint16_t drawPlies { 16 };
+    uint16_t drawMinPly { 80 };
+
+    std::size_t hashMb { 16 };
+    std::string syzygyPath {};
+
+    /* parses "key=value" arguments - returns the invalid argument if any */
+    std::optional<std::string_view> parse(std::string_view arg)
+    {
+        const auto separator = arg.find('=');
+        if (separator == std::string_view::npos) {
+            return arg;
+        }
+
+        const auto key = arg.substr(0, separator);
+        const auto value = arg.substr(separator + 1);
+
+        if (key == "output") {
+            output = value;
+            return std::nullopt;
+        }
+
+        if (key == "syzygy") {
+            syzygyPath = value;
+            return std::nullopt;
+        }
+
+        const auto number = parsing::to_number(value);
+        if (!number.has_value() || *number < 0) {
+            return arg;
+        }
+
+        if (key == "games") {
+            games = *number;
+        } else if (key == "seed") {
+            seed = *number;
+        } else if (key == "nodes") {
+            minNodes = maxNodes = *number;
+        } else if (key == "minnodes") {
+            minNodes = *number;
+        } else if (key == "maxnodes") {
+            maxNodes = *number;
+        } else if (key == "minrandom") {
+            minRandomPlies = *number;
+        } else if (key == "maxrandom") {
+            maxRandomPlies = *number;
+        } else if (key == "positions") {
+            positionsPerGame = *number;
+        } else if (key == "hash") {
+            hashMb = *number;
+        } else {
+            return arg;
+        }
+
+        return std::nullopt;
+    }
+};
+
+/* writes the position as a FEN string */
+inline std::string toFen(const BitBoard& board)
+{
+    std::string fen;
+
+    for (int row = 7; row >= 0; row--) {
+        int empty = 0;
+        for (int column = 0; column < 8; column++) {
+            const uint64_t square = 1ULL << (row * 8 + column);
+
+            std::optional<Piece> piece;
+            for (const auto p : magic_enum::enum_values<Piece>()) {
+                if (board.pieces[p] & square) {
+                    piece = p;
+                    break;
+                }
+            }
+
+            if (piece.has_value()) {
+                if (empty > 0) {
+                    fen += static_cast<char>('0' + empty);
+                    empty = 0;
+                }
+                fen += parsing::pieceToChar(*piece);
+            } else {
+                empty++;
+            }
+        }
+
+        if (empty > 0) {
+            fen += static_cast<char>('0' + empty);
+        }
+
+        if (row > 0) {
+            fen += '/';
+        }
+    }
+
+    fen += board.player == PlayerWhite ? " w " : " b ";
+
+    std::string castling;
+    if (board.castlingRights & CastleWhiteKingSide)
+        castling += 'K';
+    if (board.castlingRights & CastleWhiteQueenSide)
+        castling += 'Q';
+    if (board.castlingRights & CastleBlackKingSide)
+        castling += 'k';
+    if (board.castlingRights & CastleBlackQueenSide)
+        castling += 'q';
+    fen += castling.empty() ? "-" : castling;
+
+    if (board.enPessant.has_value()) {
+        const uint8_t pos = *board.enPessant;
+        fen += fmt::format(" {}{}", static_cast<char>('a' + pos % 8), static_cast<char>('1' + pos / 8));
+    } else {
+        fen += " -";
+    }
+
+    fen += fmt::format(" {} {}", board.halfMoves, board.fullMoves);
+    return fen;
+}
+
+inline std::vector<movegen::Move> getLegalMoves(const BitBoard& board)
+{
+    movegen::ValidMoves moves;
+    core::getAllMoves<movegen::MovePseudoLegal>(board, moves);
+
+    std::vector<movegen::Move> legalMoves;
+    for (const auto move : moves) {
+        if (!core::isKingAttacked(core::performMove(board, move), board.player)) {
+            legalMoves.push_back(move);
+        }
+    }
+
+    return legalMoves;
+}
+
+class Datagen {
+public:
+    enum class Reason {
+        Checkmate,
+        Stalemate,
+        Repetition,
+        FiftyMoves,
+        Material,
+        Syzygy,
+        AdjudicatedWin,
+        AdjudicatedDraw,
+        MaxPlies,
+    };
+
+    static int run(const DatagenConfig& config)
+    {
+        Datagen datagen(config);
+        return datagen.generate();
+    }
+
+private:
+    explicit Datagen(const DatagenConfig& config)
+        : m_config(config)
+        , m_rng(config.seed)
+    {
+    }
+
+    struct Record {
+        std::string fen;
+        Score score; /* white's perspective */
+        uint8_t phase;
+    };
+
+    struct GameResult {
+        double result; /* white's perspective */
+        Reason reason;
+        uint16_t plies;
+    };
+
+    int generate()
+    {
+        if (m_config.minNodes == 0 || m_config.maxNodes < m_config.minNodes || m_config.maxRandomPlies < m_config.minRandomPlies) {
+            fmt::println(stderr, "invalid datagen config");
+            return 1;
+        }
+
+        if (!m_config.syzygyPath.empty() && !syzygy::init(m_config.syzygyPath)) {
+            fmt::println(stderr, "failed to load syzygy tables from {}", m_config.syzygyPath);
+            return 1;
+        }
+
+        auto output = fmt::output_file(m_config.output, fmt::file::WRONLY | fmt::file::CREATE | fmt::file::APPEND);
+
+        /* search info would mix with the game stats */
+        interface::setSearchInfoEnabled(false);
+        core::TranspositionTable::setSizeMb(m_config.hashMb);
+
+        for (uint64_t game = 0; game < m_config.games; game++) {
+            const auto start = std::chrono::steady_clock::now();
+            const uint64_t nodes = std::uniform_int_distribution<uint64_t>(m_config.minNodes, m_config.maxNodes)(m_rng);
+
+            uint32_t discardedOpenings = 0;
+            std::optional<BitBoard> opening;
+            while (!(opening = playOpening()).has_value()) {
+                discardedOpenings++;
+            }
+
+            m_records.clear();
+            const auto gameResult = playGame(*opening, nodes);
+
+            /* keep a random sample of the recorded positions */
+            std::shuffle(m_records.begin(), m_records.end(), m_rng);
+            const size_t kept = std::min<size_t>(m_records.size(), m_config.positionsPerGame);
+
+            std::array<uint32_t, s_middleGamePhase + 1> phases {};
+            for (size_t i = 0; i < kept; i++) {
+                const auto& record = m_records[i];
+                output.print("{} [{:.1f}] {}\n", record.fen, gameResult.result, record.score);
+                phases[record.phase]++;
+            }
+            output.flush();
+
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+            fmt::println(R"({{"game": {}, "result": {:.1f}, "reason": "{}", "plies": {}, "recorded": {}, "kept": {}, "nodes": {}, "discarded_openings": {}, "ms": {}, "phases": [{}]}})",
+                game + 1, gameResult.result, magic_enum::enum_name(gameResult.reason), gameResult.plies, m_records.size(), kept,
+                nodes, discardedOpenings, elapsed.count(), fmt::join(phases, ", "));
+            fflush(stdout);
+        }
+
+        return 0;
+    }
+
+    /* plays random moves from the start position - fails if the game ends or the position is unbalanced */
+    std::optional<BitBoard> playOpening()
+    {
+        BitBoard board = parsing::FenParser::parse(s_startPosFen).value();
+
+        const auto plies = std::uniform_int_distribution<int>(m_config.minRandomPlies, m_config.maxRandomPlies)(m_rng);
+        for (int ply = 0; ply < plies; ply++) {
+            const auto moves = getLegalMoves(board);
+            if (moves.empty()) {
+                return std::nullopt;
+            }
+
+            const auto index = std::uniform_int_distribution<size_t>(0, moves.size() - 1)(m_rng);
+            board = core::performMove(board, moves[index]);
+        }
+
+        if (getLegalMoves(board).empty()) {
+            return std::nullopt;
+        }
+
+        newGame();
+        const auto [move, score] = search(board, m_config.minNodes);
+        if (move.isNull() || std::abs(score) > m_config.maxOpeningScore) {
+            return std::nullopt;
+        }
+
+        return board;
+    }
+
+    void newGame()
+    {
+        core::TranspositionTable::clear();
+        m_evaluator.reset();
+        m_hashes.clear();
+    }
+
+    /* returns the best move and its score from the side to move's perspective */
+    std::pair<movegen::Move, Score> search(const BitBoard& board, uint64_t nodes)
+    {
+        m_evaluator.resetTiming();
+        TimeManager::setNodeLimits(nodes, nodes * 5);
+
+        const auto move = m_evaluator.getBestMove(board);
+        return { move, m_evaluator.getLastScore() };
+    }
+
+    bool isRepetition(const BitBoard& board) const
+    {
+        /* only positions since the last irreversible move can repeat */
+        uint8_t count = 0;
+        const size_t reversible = std::min<size_t>(board.halfMoves, m_hashes.size());
+        for (size_t i = m_hashes.size() - reversible; i < m_hashes.size(); i++) {
+            if (m_hashes[i] == board.hash && ++count >= 2) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    GameResult playGame(BitBoard board, uint64_t nodes)
+    {
+        constexpr uint16_t maxPlies = 600;
+
+        newGame();
+
+        uint16_t winCount = 0;
+        uint16_t drawCount = 0;
+
+        for (uint16_t ply = 0; ply < maxPlies; ply++) {
+            const auto moves = getLegalMoves(board);
+            const bool inCheck = core::isKingAttacked(board);
+            const double sideToMoveLoss = board.player == PlayerWhite ? 0.0 : 1.0;
+
+            if (moves.empty()) {
+                return inCheck
+                    ? GameResult { sideToMoveLoss, Reason::Checkmate, ply }
+                    : GameResult { 0.5, Reason::Stalemate, ply };
+            }
+
+            if (board.halfMoves >= 100) {
+                return { 0.5, Reason::FiftyMoves, ply };
+            }
+
+            if (board.hasInsufficientMaterial()) {
+                return { 0.5, Reason::Material, ply };
+            }
+
+            if (isRepetition(board)) {
+                return { 0.5, Reason::Repetition, ply };
+            }
+
+            if (board.castlingRights == 0) {
+                const auto wdl = syzygy::probeWdl(board);
+                if (wdl == syzygy::WdlResultWin || wdl == syzygy::WdlResultLoss || wdl == syzygy::WdlResultDraw) {
+                    const double result = wdl == syzygy::WdlResultDraw ? 0.5
+                        : wdl == syzygy::WdlResultWin                  ? 1.0 - sideToMoveLoss
+                                                                       : sideToMoveLoss;
+                    return { result, Reason::Syzygy, ply };
+                }
+            }
+
+            const auto [move, score] = search(board, nodes);
+            const Score whiteScore = board.player == PlayerWhite ? score : -score;
+
+            /* quiet positions only - the static evaluation can't judge tactics */
+            const bool isQuiet = !inCheck && !move.isCapture() && !move.isPromotionMove();
+            if (isQuiet && std::abs(whiteScore) < m_config.maxRecordScore) {
+                m_records.emplace_back(toFen(board), whiteScore, evaluation::computeGamePhase(board));
+            }
+
+            winCount = std::abs(score) >= m_config.winScore ? winCount + 1 : 0;
+            drawCount = ply >= m_config.drawMinPly && std::abs(score) <= m_config.drawScore ? drawCount + 1 : 0;
+
+            if (winCount >= m_config.winPlies) {
+                return { whiteScore > 0 ? 1.0 : 0.0, Reason::AdjudicatedWin, ply };
+            }
+
+            if (drawCount >= m_config.drawPlies) {
+                return { 0.5, Reason::AdjudicatedDraw, ply };
+            }
+
+            m_evaluator.updateRepetition(board.hash);
+            m_hashes.push_back(board.hash);
+            board = core::performMove(board, move);
+        }
+
+        return { 0.5, Reason::MaxPlies, maxPlies };
+    }
+
+    const DatagenConfig& m_config;
+    std::mt19937_64 m_rng;
+    evaluation::Evaluator m_evaluator {};
+
+    std::vector<uint64_t> m_hashes {};
+    std::vector<Record> m_records {};
+};
+
+}
