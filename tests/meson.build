@@ -4,6 +4,7 @@ catch2_dep = catch2.get_variable('catch2_with_main_dep')
 # NOTE: must be named test_*** to be picked up by the runner
 unit_test_names = [
   'test_perft',
+  'test_chess960',
   'test_zobrist_hashing',
   'test_transposition',
   'test_move_gen_hashing',

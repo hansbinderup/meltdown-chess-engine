@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/castling.h"
 #include "movegen/move_types.h"
 
 #include "magic_enum/magic_enum.hpp"
@@ -30,10 +31,15 @@ struct fmt::formatter<movegen::Move> : fmt::formatter<std::string_view> {
     template<typename FormatContext>
     auto format(movegen::Move m, FormatContext& ctx) const
     {
+        /* Chess960 castle moves are printed as king takes rook */
+        const BoardPosition toPos = core::s_chess960 && m.isCastleMove()
+            ? core::s_castling.rookFrom[core::castleIndex(m.castleType())]
+            : m.toPos();
+
         char fromC = 'a' + (m.fromPos() % 8); // Column
         char fromR = '1' + (m.fromPos() / 8); // Row
-        char toC = 'a' + (m.toPos() % 8); // Column
-        char toR = '1' + (m.toPos() / 8); // Row
+        char toC = 'a' + (toPos % 8); // Column
+        char toR = '1' + (toPos / 8); // Row
 
         if (m.promotionType() != PromotionNone) {
             return fmt::format_to(ctx.out(), "{}{}{}{}{}", fromC, fromR, toC, toR, promotionToString(m.promotionType()));
