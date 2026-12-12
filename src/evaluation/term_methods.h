@@ -833,14 +833,11 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
  * NOTE: the adjustment can never change the sign of the eg score - at most it brings it to 0 */
 static inline TermScore getComplexityScore(const BitBoard& board, TermScore score)
 {
-    constexpr uint64_t queenSide = 0x0f0f0f0f0f0f0f0f;
-    constexpr uint64_t kingSide = 0xf0f0f0f0f0f0f0f0;
-
     TermScore complexity(0, 0);
 
     const uint64_t pawns = board.pieces[WhitePawn] | board.pieces[BlackPawn];
     const uint64_t pieces = board.occupation[Both] & ~pawns & ~(board.pieces[WhiteKing] | board.pieces[BlackKing]);
-    const bool pawnsOnBothFlanks = (pawns & queenSide) && (pawns & kingSide);
+    const bool pawnsOnBothFlanks = (pawns & s_queenSideMask) && (pawns & s_kingSideMask);
 
     ADD_COMPLEXITY_MULTI(complexityPawns, std::popcount(pawns));
 

@@ -119,6 +119,61 @@ TEST_CASE("Scoring", "[scoring]")
         }
     }
 
+    SECTION("Test eg scale factors")
+    {
+        /* the strong side is the side the eg score favors */
+        constexpr TermScore whiteStrong(0, 100);
+        constexpr TermScore blackStrong(0, -100);
+
+        struct ScaleTest {
+            std::string_view fen;
+            uint8_t scaleFactor;
+        };
+
+        const auto tests = std::to_array<ScaleTest>({
+            /* opposite colored bishops with more pieces: king, rook, knight, bishop and three pawns */
+            { "4k3/pp1n1b2/2p1r3/8/8/2P1R3/PP1N1B2/4K3 w - - 0 1", ScaleFactor::ScbBase + 7 * ScaleFactor::ScbPieceBonus },
+            /* same colored bishops are not scaled */
+            { "4k3/pp1nb3/2p1r3/8/8/2P1R3/PP1N1B2/4K3 w - - 0 1", ScaleFactor::BaseScale + 3 * ScaleFactor::PawnBonus },
+            /* opposite colored bishops with many pieces are only slightly scaled: twelve pieces */
+            { "r2qk2r/pp1n1bpp/2p1p3/8/8/2P1P3/PP1N1BPP/R2QK2R w - - 0 1", ScaleFactor::ScbBase + 12 * ScaleFactor::ScbPieceBonus },
+            /* opposite colored bishops with (almost) all pieces are not scaled: fourteen pieces */
+            { "r2qk2r/pppn1bpp/4pn2/8/3P4/4PN2/PPPN1BPP/R2QK2R w - - 0 1", ScaleFactor::Normal },
+            /* rook endgame, all pawns on one flank and the weak king next to its pawns */
+            { "8/5pk1/6p1/8/5PKP/6P1/4R3/r7 w - - 0 1", ScaleFactor::RookOneFlank },
+            /* rook endgame, two pawns up */
+            { "8/5pk1/8/8/5PKP/6P1/4R3/r7 w - - 0 1", ScaleFactor::BaseScale + 3 * ScaleFactor::PawnBonus },
+            /* rook endgame, pawns on both flanks */
+            { "8/5pk1/6p1/8/5PK1/6P1/P3R3/r7 w - - 0 1", ScaleFactor::BaseScale + 3 * ScaleFactor::PawnBonus },
+            /* rook endgame, weak king away from its pawns */
+            { "8/5p2/6p1/8/5PKP/6P1/1k2R3/r7 w - - 0 1", ScaleFactor::BaseScale + 3 * ScaleFactor::PawnBonus },
+            /* rook vs bishop */
+            { "8/8/4k3/8/3b4/8/3RK3/8 w - - 0 1", ScaleFactor::NoPawnsMinorLead },
+            /* rook vs bishop and pawn */
+            { "8/5p2/4k3/8/3b4/8/3RK3/8 w - - 0 1", ScaleFactor::NoPawnsMinorLead },
+            /* rook and bishop vs rook */
+            { "8/8/4k3/8/3r4/8/3RKB2/8 w - - 0 1", ScaleFactor::NoPawnsSmallLead },
+            /* queen vs rook is not scaled */
+            { "8/8/4k3/8/3r4/8/3QK3/8 w - - 0 1", ScaleFactor::BaseScale },
+            /* two knights vs a lone king */
+            { "8/8/4k3/8/8/8/2NNK3/8 w - - 0 1", ScaleFactor::Draw },
+            /* two knights vs king and pawn is not scaled */
+            { "8/4p3/4k3/8/8/8/2NNK3/8 w - - 0 1", ScaleFactor::BaseScale },
+        });
+
+        for (const auto& test : tests) {
+            const auto board = parsing::FenParser::parse(test.fen);
+            const auto mirrored = parsing::FenParser::parse(mirrorFen(test.fen));
+
+            REQUIRE(board.has_value());
+            REQUIRE(mirrored.has_value());
+
+            INFO(test.fen);
+            REQUIRE(StaticEvaluation::computeEgScaleFactor(*board, whiteStrong) == test.scaleFactor);
+            REQUIRE(StaticEvaluation::computeEgScaleFactor(*mirrored, blackStrong) == test.scaleFactor);
+        }
+    }
+
     SECTION("Test move ordering")
     {
         evaluation::Evaluator s_evaluator;
