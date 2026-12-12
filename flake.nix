@@ -24,11 +24,10 @@
               pkgs.meson
               pkgs.ninja
               pkgs.pkg-config
-              pkgs.git # the fathom wrap is fetched with git
+              pkgs.git # the fathom and meltune wraps are fetched with git
               llvm.lld
               llvm.bintools # llvm-ar, llvm-strip
               llvm.clang-tools # clang-format (ninja clang-format) and clangd
-              llvm.openmp # tuner (-Dtuning=true)
               pkgs.gdb
               pkgs.python3
               pkgs.fastchess

@@ -8,15 +8,31 @@ Special thanks to [Sam Roelants](https://github.com/sroelants) / [Simbelmyne](ht
 
 ## How to run the tuner
 
-The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z).
+The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z), or any book with `<fen> [<result>]` lines (`<fen> [<result>] <score>` from our own datagen also works).
 
 1. Download training data by running `tuner/scripts/download-training-data.sh`
-2. Run `tuner/scripts/run.sh`
+2. Run `tuner/scripts/run.sh` (arguments are passed on to the tuner, see `run.sh --help`)
 
 The tuner will run from a baseline of 0 meaning that an absolute clean tuning will be performed.
 This is done to avoid potential pitfalls where the training might get overly fitted / stuck on a certain evaluation parameters that might turn out to be destructive.
+Use `--init current` to fine tune from the current values instead.
 
-The results are automatically written to the file `tuned_terms.h` in the `evaluation/generated/` sub folder.
+The results are automatically written to the file `tuned_terms.h` in the `evaluation/generated/` sub folder - at every checkpoint, so an interrupted tuning still leaves the best terms so far.
+
+## meltune
+
+The tuning itself is done by [meltune](https://github.com/hansbinderup/meltune), a standalone tuner that any engine can plug into. It is pulled in as a meson subproject (`subprojects/meltune.wrap`). Meltdown's part is small:
+
+* `src/evaluation/term_tracer.h` declares the trace from `TERM_LIST` with the meltune macros
+* the `ADD_SCORE` macros in `term_methods.h` trace each term with `MELTUNE_TRACE(...)` - this only exists in tuning builds, so the engine itself is unchanged
+* `tuner/src` traces a book with the static evaluation and hands it to meltune, and writes `tuned_terms.h` from the results
+
+```
+meltdown-tuner [book] [options]           trace the book, tune and write tuned_terms.h
+meltdown-tuner export [book] <out.mlt>    trace the book for the standalone 'meltune' binary
+```
+
+The options (optimizer, schedule, loss, K, epochs, ...) are the same as for meltune - see [meltune](https://github.com/hansbinderup/meltune). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 
 ## How the tuner works
 
@@ -100,15 +116,29 @@ Next epoch the values will have changed, based on the above, and we repeat that 
 
 This means that each epoch would improve our evaluation - that is if our terms are actually useful and provide information about the given position. This is the job for us, humans :) (at least when not using NNUE..)
 
-## Tuning parameters
+## Mirroring the static evaluation
 
-In the file `tuning_parameters.h` some constants have been defined.
+The linear evaluation must compute the same score as the static evaluation - otherwise we tune a different function than the one the engine plays with.
 
-The important ones for usage are:
+Besides the game phase, the static evaluation scales the score in two ways:
 
 ```
-k: a constant that is applied to all values - should be adjusted based on the final tuning (if values are too high/low)
-lr: the learning rate. This is how aggressive the learning is.
-lr step rate: reduction of the learning rate for each given step
-lr drop rate: the amount of steps untill lr rate is reduced
+eg scale factor: the eg score is scaled for drawish endgames (see 'computeEgScaleFactor')
+fifty move rule: the score is scaled towards a draw as the halfmove clock increases
 ```
+
+Both are stored per position in the mg and eg factors that meltune multiplies the mg/eg sums with (see `computeFactors` in `tuner/src/tuner/traces.h`).
+
+NOTE: the eg scale factor depends on which side is winning, so it is computed with the current terms (from `tuned_terms.h`) when the book is traced.
+
+Before tuning, meltune verifies this by replaying every position with the current terms and comparing it to the static evaluation (the `traces` line of the dashboard, or `meltune info traces.mlt`):
+
+```
+traces  linear vs static eval: avg deviation 0.704 | max 1.980  ok
+```
+
+The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE`) or that the scaling differs.
+
+## Defaults
+
+The defaults match the previous tuner: Adam (without bias correction) with mini-batches of 16384 positions for 100 epochs, the learning rate multiplied by 0.3 every 25 epochs, MSE loss and 10% of the positions kept for validation. See [meltune](https://github.com/hansbinderup/meltune) for what the dashboard and the final report show, and for the other optimizers, schedules and losses.
