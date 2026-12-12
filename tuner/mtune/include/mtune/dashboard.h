@@ -79,10 +79,13 @@ inline std::string sparkline(const std::deque<double>& values)
         return "";
     }
 
-    const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+    /* the first epochs are far above the rest and would flatten the curve - they're left out of
+     * the scale (and drawn clipped) so the trend of the later epochs stays visible */
+    const size_t skip = values.size() > 8 ? std::min<size_t>(3, values.size() / 4) : 0;
+    const auto [lo, hi] = std::minmax_element(values.begin() + static_cast<long>(skip), values.end());
     std::string out;
     for (const double v : values) {
-        const double t = *hi > *lo ? (v - *lo) / (*hi - *lo) : 0.0;
+        const double t = *hi > *lo ? std::clamp((v - *lo) / (*hi - *lo), 0.0, 1.0) : 0.0;
         out += levels[static_cast<int>(t * 7.0 + 0.5)];
     }
 
