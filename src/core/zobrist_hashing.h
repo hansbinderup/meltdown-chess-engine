@@ -4,6 +4,7 @@
 #include "core/board_defs.h"
 #include "magic_enum/magic_enum.hpp"
 #include "utils/bit_operations.h"
+#include "utils/inline.h"
 #include <array>
 
 namespace core {
@@ -78,7 +79,7 @@ constexpr static inline uint64_t splitMixHash(uint64_t value)
     return splitmix64(value);
 }
 
-constexpr static inline void hashPiece(Piece piece, BoardPosition pos, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void hashPiece(Piece piece, BoardPosition pos, uint64_t& hash)
 {
     hash ^= s_pieceHashTable[piece][pos];
 }

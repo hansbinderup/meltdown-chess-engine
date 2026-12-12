@@ -9,6 +9,7 @@
 #include "movegen/move_types.h"
 #include "parsing/piece_parsing.h"
 #include "utils/formatters.h"
+#include "utils/inline.h"
 
 #include "fmt/ranges.h"
 #include "magic_enum/magic_enum.hpp"
@@ -18,19 +19,19 @@ namespace core {
 
 namespace {
 
-constexpr static inline void clearPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void clearPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
 {
     piece &= ~utils::positionToSquare(pos);
     core::hashPiece(type, pos, hash); // remove from hash
 }
 
-constexpr static inline void setPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void setPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
 {
     piece |= utils::positionToSquare(pos);
     core::hashPiece(type, pos, hash); // add to hash
 }
 
-constexpr static inline void movePiece(uint64_t& piece, BoardPosition fromPos, BoardPosition toPos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void movePiece(uint64_t& piece, BoardPosition fromPos, BoardPosition toPos, Piece type, uint64_t& hash)
 {
     clearPiece(piece, fromPos, type, hash);
     setPiece(piece, toPos, type, hash);
