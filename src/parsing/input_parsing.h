@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/bit_board.h"
+#include "core/castling.h"
 #include "core/move_handling.h"
 #include "movegen/move_types.h"
 #include <charconv>
@@ -88,7 +89,14 @@ static inline std::optional<movegen::Move> moveFromString(const BitBoard& board,
     movegen::ValidMoves moves;
     core::getAllMoves<movegen::MovePseudoLegal>(board, moves);
     for (const auto& move : moves) {
-        if (compareMove(move, fromIndex, toIndex, promotion)) {
+        if (move.isCastleMove()) {
+            /* king takes rook is always accepted (a king can never move to a square of its own rook)
+             * the king destination is only accepted in standard mode, as it can be ambiguous in Chess960 */
+            const BoardPosition rookPos = core::s_castling.rookFrom[core::castleIndex(move.castleType())];
+            if (move.fromPos() == fromIndex && (rookPos == toIndex || (!core::s_chess960 && move.toPos() == toIndex))) {
+                return move;
+            }
+        } else if (compareMove(move, fromIndex, toIndex, promotion)) {
             return move;
         }
     }

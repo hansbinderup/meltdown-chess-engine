@@ -2,11 +2,13 @@
 
 #include "core/attack_generation.h"
 #include "core/bit_board.h"
+#include "core/castling.h"
 #include "core/mask_tables.h"
 #include "core/transposition.h"
 #include "core/zobrist_hashing.h"
 #include "movegen/move_generation.h"
 #include "movegen/move_types.h"
+#include "parsing/fen_writer.h"
 #include "parsing/piece_parsing.h"
 #include "utils/formatters.h"
 
@@ -38,38 +40,25 @@ namespace {
 
 constexpr inline void updateCastlingRights(BitBoard& board, BoardPosition pos)
 {
-    board.castlingRights &= ~s_castlingRightMaskTable[pos];
+    board.castlingRights &= ~core::s_castling.rightsMask[pos];
 }
 
 template<Player player>
 constexpr void performCastleMove(BitBoard& newBoard, movegen::Move move)
 {
     constexpr Piece ownKing = player == PlayerWhite ? WhiteKing : BlackKing;
+    constexpr Piece ownRook = player == PlayerWhite ? WhiteRook : BlackRook;
     const BoardPosition fromPos = move.fromPos();
     const BoardPosition toPos = move.toPos();
 
-    switch (move.castleType<player>()) {
-    case CastleWhiteKingSide: {
-        movePiece(newBoard.pieces[WhiteKing], fromPos, toPos, WhiteKing, newBoard.hash);
-        movePiece(newBoard.pieces[WhiteRook], H1, F1, WhiteRook, newBoard.hash);
-    } break;
+    const uint8_t index = core::castleIndex(move.castleType<player>());
+    const BoardPosition rookFrom = core::s_castling.rookFrom[index];
+    const BoardPosition rookTo = core::s_castleRookTo[index];
 
-    case CastleWhiteQueenSide: {
-        movePiece(newBoard.pieces[WhiteKing], fromPos, toPos, WhiteKing, newBoard.hash);
-        movePiece(newBoard.pieces[WhiteRook], A1, D1, WhiteRook, newBoard.hash);
-    } break;
-    case CastleBlackKingSide: {
-        movePiece(newBoard.pieces[BlackKing], fromPos, toPos, BlackKing, newBoard.hash);
-        movePiece(newBoard.pieces[BlackRook], H8, F8, BlackRook, newBoard.hash);
-    } break;
-    case CastleBlackQueenSide: {
-        movePiece(newBoard.pieces[BlackKing], fromPos, toPos, BlackKing, newBoard.hash);
-        movePiece(newBoard.pieces[BlackRook], A8, D8, BlackRook, newBoard.hash);
-    } break;
-    case CastleNone:
-        assert(false);
-        break;
-    }
+    /* king and rook are on separate bitboards, so the move order doesn't matter
+     * even if the king and rook squares overlap (Chess960) */
+    movePiece(newBoard.pieces[ownKing], fromPos, toPos, ownKing, newBoard.hash);
+    movePiece(newBoard.pieces[ownRook], rookFrom, rookTo, ownRook, newBoard.hash);
 
     core::hashPiece(ownKing, fromPos, newBoard.kpHash);
     core::hashPiece(ownKing, toPos, newBoard.kpHash);
@@ -345,12 +334,14 @@ constexpr void printPositionDebug(const BitBoard& board)
         "FullMoves: {}\n"
         "HalfMoves: {}\n"
         "EnPessant: {}\n"
-        "Hash: {}\n",
+        "Hash: {}\n"
+        "Fen: {}\n",
         board.player,
         board.fullMoves,
         board.halfMoves,
         board.enPessant ? magic_enum::enum_name(*board.enPessant) : "none",
-        board.hash);
+        board.hash,
+        parsing::toFen(board));
 
     // Print castling moves
     fmt::print("Castle: ");

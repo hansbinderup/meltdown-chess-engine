@@ -51,6 +51,18 @@ TEST_CASE("Movegen Hashing", "[movegen]")
         testAllMoves(board.value());
     }
 
+    SECTION("Test from Chess960 castle positions")
+    {
+        for (const auto fen : { "rk4r1/pppppppp/8/8/8/8/PPPPPPPP/RK4R1 w GAga - 0 1", "1r2k1r1/8/8/8/8/8/8/R3K2R b KQgb - 0 1", "7k/8/8/8/8/8/8/2RK4 w C - 0 1" }) {
+            const auto board = parsing::FenParser::parse(fen);
+            REQUIRE(board.has_value());
+
+            testAllMoves(board.value());
+        }
+
+        REQUIRE(parsing::FenParser::parse(s_startPosFen).has_value());
+    }
+
     SECTION("Test from promotion position")
     {
         const auto board = parsing::FenParser::parse("3k2n1/PP4PP/2P2P2/8/8/1p6/p6p/1N1K4 w - - 0 0");

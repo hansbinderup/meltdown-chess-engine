@@ -3,6 +3,12 @@
 #include "parsing/input_parsing.h"
 #include "parsing/piece_parsing.h"
 
+#include "core/castling.h"
+
+#include <array>
+#include <bit>
+#include <optional>
+
 namespace parsing {
 
 class FenParser {
@@ -25,6 +31,7 @@ public:
     {
         bool success { true };
         BitBoard board;
+        CastlingSetup castling;
 
         for (const auto part : magic_enum::enum_values<Parts>()) {
             if (!success)
@@ -52,7 +59,7 @@ public:
                 success &= parseSideToMove(*input, board);
                 break;
             case Parts::CastlingAbility:
-                success &= parseCastlingAbility(*input, board);
+                success &= parseCastlingAbility(*input, board, castling);
                 break;
             case Parts::EnPassantTargetSquare:
                 success &= parseEnPassantTargetSquare(*input, board);
@@ -78,6 +85,11 @@ public:
             if (!core::canCaptureEnpessant(nextPlayer(board.player), board.enPessant.value(), board.pieces[capturingPawn])) {
                 board.enPessant.reset();
             }
+        }
+
+        /* the castling setup is shared by the whole game - only update it for valid positions */
+        if (success) {
+            core::s_castling = core::CastlingConfig::create(castling.kingFrom, castling.rookFrom);
         }
 
         /* last thing to do - update hashes so they reflect the full board state */
@@ -146,13 +158,76 @@ public:
         return false;
     }
 
-    static inline bool parseCastlingAbility(std::string_view input, BitBoard& board)
+    /* castling squares found while parsing - defaults to standard chess for castle types without rights */
+    struct CastlingSetup {
+        std::array<BoardPosition, 4> kingFrom = core::CastlingConfig::standard().kingFrom;
+        std::array<BoardPosition, 4> rookFrom = core::CastlingConfig::standard().rookFrom;
+    };
+
+    /*
+     * Supports standard FEN (KQkq), X-FEN and Shredder-FEN (Chess960):
+     *   K/Q/k/q: castle with the outermost rook on that side of the king (X-FEN)
+     *   A-H/a-h: castle with the rook on the given file (Shredder-FEN, or X-FEN for inner rooks)
+     * Rights that don't match the position (no king or castling rook on the back rank) are ignored.
+     */
+    static inline bool parseCastlingAbility(std::string_view input, BitBoard& board, CastlingSetup& castling)
     {
         for (const auto c : input) {
-            const auto castle = parsing::castleFromChar(c);
-            if (castle.has_value()) {
-                board.castlingRights |= castle.value();
+            if (c == '-') {
+                continue;
             }
+
+            const bool isWhite = (c >= 'A' && c <= 'Z');
+            const uint64_t backRank = isWhite ? s_row1Mask : s_row8Mask;
+            const uint8_t rankOffset = isWhite ? 0 : s_eightRow;
+
+            const uint64_t king = board.pieces[isWhite ? WhiteKing : BlackKing] & backRank;
+            const uint64_t rooks = board.pieces[isWhite ? WhiteRook : BlackRook] & backRank;
+            if (king == 0 || rooks == 0) {
+                continue;
+            }
+
+            const BoardPosition kingPos = utils::lsbToPosition(king);
+            const uint64_t kingSideRooks = rooks & ~((king << 1) - 1);
+            const uint64_t queenSideRooks = rooks & (king - 1);
+
+            std::optional<BoardPosition> rookPos;
+            bool kingSide {};
+
+            const char upper = isWhite ? c : static_cast<char>(c - 'a' + 'A');
+            if (upper == 'K') {
+                if (kingSideRooks) {
+                    rookPos = intToBoardPosition(63 - std::countl_zero(kingSideRooks));
+                }
+                kingSide = true;
+            } else if (upper == 'Q') {
+                if (queenSideRooks) {
+                    rookPos = utils::lsbToPosition(queenSideRooks);
+                }
+                kingSide = false;
+            } else if (upper >= 'A' && upper <= 'H') {
+                const auto pos = intToBoardPosition(rankOffset + (upper - 'A'));
+                if (utils::positionToSquare(pos) & rooks) {
+                    rookPos = pos;
+                }
+                kingSide = pos > kingPos;
+            } else {
+                /* unknown character - ignore it like before */
+                continue;
+            }
+
+            if (!rookPos.has_value()) {
+                continue;
+            }
+
+            const CastleType castle = isWhite
+                ? (kingSide ? CastleWhiteKingSide : CastleWhiteQueenSide)
+                : (kingSide ? CastleBlackKingSide : CastleBlackQueenSide);
+
+            const uint8_t index = core::castleIndex(castle);
+            castling.kingFrom[index] = kingPos;
+            castling.rookFrom[index] = rookPos.value();
+            board.castlingRights |= castle;
         }
 
         return true;

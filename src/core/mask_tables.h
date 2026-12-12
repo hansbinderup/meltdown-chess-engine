@@ -183,39 +183,6 @@ constexpr auto generateOutpostSquareMaskTable()
     return data;
 }
 
-constexpr auto generateCastlingRightMasks()
-{
-    std::array<uint8_t, s_amountSquares> data {};
-
-    for (const auto pos : magic_enum::enum_values<BoardPosition>()) {
-        switch (pos) {
-        case E1:
-            data[pos] = CastleWhiteKingSide | CastleWhiteQueenSide;
-            break;
-        case A1:
-            data[pos] = CastleWhiteQueenSide;
-            break;
-        case H1:
-            data[pos] = CastleWhiteKingSide;
-            break;
-        case E8:
-            data[pos] = CastleBlackKingSide | CastleBlackQueenSide;
-            break;
-        case A8:
-            data[pos] = CastleBlackQueenSide;
-            break;
-        case H8:
-            data[pos] = CastleBlackKingSide;
-            break;
-        default:
-            data[pos] = CastleNone;
-            break;
-        }
-    }
-
-    return data;
-}
-
 constexpr auto generatePawnAttackMaskTable()
 {
     using PawnAttackMaskTable = std::array<uint64_t, s_amountSquares>;
@@ -242,7 +209,6 @@ constexpr auto s_fileMaskTable = generateFileMaskTable();
 constexpr auto s_isolationMaskTable = generateIsolationMaskTable();
 constexpr auto s_passedPawnMaskTable = generatePassedPawnMaskTable();
 constexpr auto s_outpostSquareMaskTable = generateOutpostSquareMaskTable();
-constexpr auto s_castlingRightMaskTable = generateCastlingRightMasks();
 constexpr auto s_pawnAttackMaskTable = generatePawnAttackMaskTable();
 
 constexpr std::array<uint64_t, magic_enum::enum_count<Player>()> s_outpostRankMaskTable {
