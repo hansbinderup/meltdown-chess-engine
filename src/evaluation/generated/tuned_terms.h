@@ -672,6 +672,9 @@ constexpr Terms s_terms = {
         TermScore(0, 0),
         TermScore(0, 0),
     },
+    .restrictedSquares = {
+        TermScore(0, 0),
+    },
     .backwardPawnPenalty = {
         TermScore(-2, -7),
         TermScore(-20, -20),

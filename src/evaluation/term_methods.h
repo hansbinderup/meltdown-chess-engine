@@ -111,6 +111,9 @@ struct TermContext {
      * ie. threats + defended pieces */
     std::array<uint64_t, magic_enum::enum_count<Player>()> attacked;
 
+    /* squares attacked at least twice by a player (including squares occupied by the player's own pieces) */
+    std::array<uint64_t, magic_enum::enum_count<Player>()> attackedTwice;
+
     /* all attacked squares by pawns, knights, bishops and rooks (including defended pieces)
      * squares only covered by the king or queen are considered weak around the king */
     std::array<uint64_t, magic_enum::enum_count<Player>()> attackedByLesser;
@@ -157,6 +160,7 @@ static inline void registerAttacks(TermContext& ctx, uint64_t attacks, uint64_t 
 
     ctx.pieceAttacks[player][piece] |= moves;
     ctx.threats[player] |= moves;
+    ctx.attackedTwice[player] |= ctx.attacked[player] & attacks;
     ctx.attacked[player] |= attacks;
 
     if constexpr (piece != Queen) {
@@ -636,6 +640,13 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         const int kingCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][King] & ~ctx.attacked[opponent]);
         ADD_SCORE_MULTI_INDEXED(kingThreats, kingCount, colorlessPiece);
     }
+
+    /* restricted squares -> squares the opponent attacks, but can't safely use as we attack them too
+     * a square is strongly protected by the opponent if a pawn defends it or the opponent attacks it
+     * twice while we don't - these squares are not restricted */
+    const uint64_t stronglyProtected = ctx.pawnAttacks[opponent] | (ctx.attackedTwice[opponent] & ~ctx.attackedTwice[player]);
+    const uint64_t restricted = ctx.attacked[opponent] & ctx.attacked[player] & ~stronglyProtected;
+    ADD_SCORE_MULTI(restrictedSquares, std::popcount(restricted));
 
     return score;
 }

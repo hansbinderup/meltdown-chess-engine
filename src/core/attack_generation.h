@@ -104,6 +104,19 @@ constexpr static inline uint64_t getPawnAttacks(const BitBoard& board)
     }
 }
 
+/* squares attacked by two pawns of the given player */
+template<Player player>
+constexpr static inline uint64_t getPawnDoubleAttacks(const BitBoard& board)
+{
+    if constexpr (player == PlayerWhite) {
+        const uint64_t pawns = board.pieces[WhitePawn];
+        return ((pawns & ~s_aFileMask) << 7) & ((pawns & ~s_hFileMask) << 9);
+    } else {
+        const uint64_t pawns = board.pieces[BlackPawn];
+        return ((pawns & ~s_aFileMask) >> 9) & ((pawns & ~s_hFileMask) >> 7);
+    }
+}
+
 template<Player player>
 constexpr uint64_t getAllAttacks(const BitBoard& board)
 {
