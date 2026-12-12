@@ -9,19 +9,20 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 class TimeManager {
 
 public:
-    static inline bool timeForAnotherSearch(uint8_t depth)
+    static inline bool timeForAnotherSearch(uint8_t depth, uint64_t nodes = 0)
     {
         /* always search at least one depth to ensure we have a PV move */
         if (depth <= 1) {
             return true;
         }
 
-        if (hasTimedOut()) {
+        if (hasTimedOut() || nodes >= s_softNodeLimit) {
             return false;
         }
 
@@ -80,6 +81,19 @@ public:
         return duration_cast<std::chrono::milliseconds>(now - s_startTime);
     }
 
+    /* soft limit: no new iteration is started once reached
+     * hard limit: the search is stopped once reached (counted by the main searcher) */
+    static inline void setNodeLimits(uint64_t softLimit, uint64_t hardLimit)
+    {
+        s_softNodeLimit = softLimit;
+        s_hardNodeLimit = hardLimit;
+    }
+
+    static inline uint64_t hardNodeLimit()
+    {
+        return s_hardNodeLimit;
+    }
+
     static inline void reset()
     {
         s_whiteTime = Duration::zero();
@@ -89,6 +103,8 @@ public:
         s_movesToGo = 0;
         s_moveTime.reset();
         s_timedOut = false;
+        s_softNodeLimit = s_noNodeLimit;
+        s_hardNodeLimit = s_noNodeLimit;
 
         s_previousPvMove.reset();
         s_previousPvScore.reset();
@@ -241,6 +257,10 @@ private:
     static inline Duration s_hardTimeLimit;
 
     static inline std::atomic_bool s_timedOut;
+
+    static constexpr uint64_t s_noNodeLimit { std::numeric_limits<uint64_t>::max() };
+    static inline uint64_t s_softNodeLimit { s_noNodeLimit };
+    static inline uint64_t s_hardNodeLimit { s_noNodeLimit };
 
     /* stability storage - so we can compare with previous iteration */
     static inline std::optional<movegen::Move> s_previousPvMove;

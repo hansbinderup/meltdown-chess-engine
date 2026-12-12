@@ -786,8 +786,12 @@ private:
         if (s_searchStopped.load(std::memory_order_relaxed))
             return true;
 
-        if (m_isPrimary && m_nodes % 2048 == 0) {
-            TimeManager::updateTimeout();
+        if (m_isPrimary) {
+            if (m_nodes >= TimeManager::hardNodeLimit()) {
+                TimeManager::stop();
+            } else if (m_nodes % 2048 == 0) {
+                TimeManager::updateTimeout();
+            }
         }
 
         return TimeManager::hasTimedOut();

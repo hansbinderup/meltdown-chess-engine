@@ -222,6 +222,9 @@ private:
                 TimeManager::setBlackMoveInc(valNum.value_or(0));
             } else if (setting == "depth") {
                 depth = valNum;
+            } else if (setting == "nodes") {
+                const uint64_t nodes = valNum.value_or(0);
+                TimeManager::setNodeLimits(nodes, nodes);
             }
         }
 
