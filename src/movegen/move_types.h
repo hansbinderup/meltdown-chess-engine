@@ -218,6 +218,12 @@ public:
         return CastleType::CastleNone;
     }
 
+    /* castle type where the player is derived from the king origin (castling only happens from the back rank) */
+    constexpr CastleType castleType() const
+    {
+        return fromPos() < s_amountSquares / 2 ? castleType<PlayerWhite>() : castleType<PlayerBlack>();
+    }
+
     constexpr inline bool isCapture() const
     {
         return (data & (1 << 14)) != 0;

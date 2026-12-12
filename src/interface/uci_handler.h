@@ -435,5 +435,6 @@ private:
         ucioption::make<ucioption::spin>("MoveOverhead", s_defaultMoveOverhead.count(), ucioption::Limits { .min = 0, .max = 10000 }, [](int64_t val) {
             TimeManager::setMoveOverhead(val);
         }),
+        ucioption::make<ucioption::check>("UCI_Chess960", false, [](bool enabled) { core::s_chess960 = enabled; }),
     });
 };
