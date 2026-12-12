@@ -18,7 +18,4 @@ cleanup() {
 
 trap cleanup EXIT
 
-# tuner consumes a fair amount of stack memory..
-ulimit -s unlimited
-
-"$BUILD_DIR/tuner/meltdown-tuner"
+"$BUILD_DIR/tuner/meltdown-tuner" "$@"
