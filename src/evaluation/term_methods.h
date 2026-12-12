@@ -4,6 +4,7 @@
 #include "core/bit_board.h"
 #include "core/mask_tables.h"
 #include "evaluation/generated/tuned_terms.h"
+#include "evaluation/term_tracer.h"
 #include "movegen/bishops.h"
 #include "movegen/kings.h"
 #include "movegen/knights.h"
@@ -13,41 +14,18 @@
 
 #include <array>
 
-#ifdef TUNING
-
-#include "tuner/term_tracer.h"
-
-#define ADD_SCORE_INDEXED(weightName, index) \
-    {                                        \
-        score += s_terms.weightName[index];  \
-        if constexpr (player == PlayerWhite) \
-            s_trace.weightName[index]++;     \
-        else                                 \
-            s_trace.weightName[index]--;     \
+/* every term is added through these macros - in tuning builds they also trace the term */
+#define ADD_SCORE_INDEXED(weightName, index)                                        \
+    {                                                                               \
+        score += s_terms.weightName[index];                                         \
+        MTUNE_TRACE(s_trace.weightName[index] += (player == PlayerWhite ? 1 : -1);) \
     }
 
-#define ADD_SCORE_MULTI_INDEXED(weightName, multi, index) \
-    {                                                     \
-        score += s_terms.weightName[index] * multi;       \
-        if constexpr (player == PlayerWhite)              \
-            s_trace.weightName[index] += multi;           \
-        else                                              \
-            s_trace.weightName[index] -= multi;           \
+#define ADD_SCORE_MULTI_INDEXED(weightName, multi, index)                                   \
+    {                                                                                       \
+        score += s_terms.weightName[index] * multi;                                         \
+        MTUNE_TRACE(s_trace.weightName[index] += (player == PlayerWhite ? multi : -multi);) \
     }
-
-#else
-
-#define ADD_SCORE_INDEXED(weightName, index) \
-    {                                        \
-        score += s_terms.weightName[index];  \
-    }
-
-#define ADD_SCORE_MULTI_INDEXED(weightName, multi, index) \
-    {                                                     \
-        score += s_terms.weightName[index] * multi;       \
-    }
-
-#endif
 
 /* helper for single index tables */
 #define ADD_SCORE(weightName) ADD_SCORE_INDEXED(weightName, 0)

@@ -10,10 +10,12 @@ add_project_arguments(
   language: 'cpp'
 )
 
+# meltdown's evaluation traced into mtune
 tuner = executable('meltdown-tuner',
            'src/main.cpp',
            install : true,
            include_directories: 'src',
            dependencies: [meltdown_dep, omp_dep])
 
-test('tuner', tuner)
+# the standalone, engine agnostic tuner
+subdir('mtune')

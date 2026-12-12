@@ -8,15 +8,31 @@ Special thanks to [Sam Roelants](https://github.com/sroelants) / [Simbelmyne](ht
 
 ## How to run the tuner
 
-The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z).
+The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z), or any book with `<fen> [<result>]` lines (`<fen> [<result>] <score>` from our own datagen also works).
 
 1. Download training data by running `tuner/scripts/download-training-data.sh`
-2. Run `tuner/scripts/run.sh`
+2. Run `tuner/scripts/run.sh` (arguments are passed on to the tuner, see `run.sh --help`)
 
 The tuner will run from a baseline of 0 meaning that an absolute clean tuning will be performed.
 This is done to avoid potential pitfalls where the training might get overly fitted / stuck on a certain evaluation parameters that might turn out to be destructive.
+Use `--init current` to fine tune from the current values instead.
 
-The results are automatically written to the file `tuned_terms.h` in the `evaluation/generated/` sub folder.
+The results are automatically written to the file `tuned_terms.h` in the `evaluation/generated/` sub folder - at every checkpoint, so an interrupted tuning still leaves the best terms so far.
+
+## mtune
+
+The tuning itself is done by [mtune](mtune/README.md), a standalone tuner that any engine can plug into. Meltdown's part is small:
+
+* `src/evaluation/term_tracer.h` declares the trace from `TERM_LIST` with the mtune macros
+* the `ADD_SCORE` macros in `term_methods.h` trace each term with `MTUNE_TRACE(...)` - this only exists in tuning builds, so the engine itself is unchanged
+* `tuner/src` traces a book with the static evaluation and hands it to mtune, and writes `tuned_terms.h` from the results
+
+```
+meltdown-tuner [book] [options]           trace the book, tune and write tuned_terms.h
+meltdown-tuner export [book] <out.mtd>    trace the book for the standalone 'mtune' binary
+```
+
+The options (optimizer, schedule, loss, K, epochs, ...) are the same as for mtune - see [mtune/README.md](mtune/README.md). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 
 ## How the tuner works
 
@@ -111,61 +127,18 @@ eg scale factor: the eg score is scaled for drawish endgames (see 'computeEgScal
 fifty move rule: the score is scaled towards a draw as the halfmove clock increases
 ```
 
-Both are applied in the static evaluation, so they're stored per position together with the phase (`pFactors`) and applied to the mg/eg scores in the linear evaluation and its gradient.
+Both are stored per position in the mg and eg factors that mtune multiplies the mg/eg sums with (see `computeFactors` in `tuner/src/tuner/traces.h`).
 
-NOTE: the eg scale factor depends on which side is winning, so it is computed with the current terms (from `tuned_terms.h`) when the training data is unpacked.
+NOTE: the eg scale factor depends on which side is winning, so it is computed with the current terms (from `tuned_terms.h`) when the book is traced.
 
-When the training data has been unpacked, the tuner verifies this by running the linear evaluation with the current terms and comparing it to the static evaluation:
-
-```
-Linear evaluation vs static evaluation: avg deviation 0.799 | max deviation 1.964
-```
-
-The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE` in the tuning build) or that the scaling differs.
-
-## Validation
-
-Every `s_validationInterval`th position is kept out of the training and is only used to compute the validation error, which is printed next to the training error for each epoch.
-
-If the validation error stops improving (or increases) while the training error keeps dropping, the terms are overfitting the training data - eg. a table with too many entries for the amount of positions where they apply.
-
-## Mini-batches
-
-By default the tuner uses mini-batch gradient descent: instead of one step per epoch over all training positions (full batch), each epoch takes one step per batch of `s_batchSize` positions.
-An epoch costs about the same either way, but a mini-batch epoch takes hundreds of steps, so the error converges in ~100 epochs instead of thousands.
+Before tuning, mtune verifies this by replaying every position with the current terms and comparing it to the static evaluation (the `traces` line of the dashboard, or `mtune info traces.mtd`):
 
 ```
-full batch: 2500 epochs -> 1 step per epoch
-mini-batch: 100 epochs  -> positions / s_batchSize steps per epoch (~390 for lichess-big3 with 16384)
+traces  linear vs static eval: avg deviation 0.704 | max 1.980  ok
 ```
 
-The training data is shuffled once after unpacking (with a fixed seed, so the same data gives the same tuning), and the order of the batches is shuffled every epoch.
+The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE`) or that the scaling differs.
 
-A batch gradient is noisy, so with a fixed learning rate the parameters keep jittering around the minimum. The learning rate is therefore multiplied by `s_lrStepRate` every `s_lrDropRate` epochs to let them settle.
+## Defaults
 
-The `err` printed per epoch is the average error of the batches during that epoch (computed with the parameters before each step, so it comes for free). The exact training error with the final parameters is computed whenever the results are written. The validation error is always exact.
-
-To tune with full batch (the old behaviour), set `s_batchSize = 0`, `s_epochs = 2500` and `s_lrStepRate = 1.0`.
-
-## K
-
-The tuner computes the K that best fits the current evaluation and prints it. A computed K close to `s_kValue` means that the current terms are on the same scale as the K used for the tuning.
-
-By default, the tuning uses `s_kValue`. Setting `s_useComputedK` uses the computed K instead. NOTE: changing K changes the scale of all tuned values, so search margins (pruning, SEE thresholds etc.) might need to be retuned afterwards.
-
-## Tuning parameters
-
-In the file `tuning_parameters.h` some constants have been defined.
-
-The important ones for usage are:
-
-```
-k: a constant that is applied to all values - should be adjusted based on the final tuning (if values are too high/low)
-use computed k: tune with the computed K instead of k
-validation interval: every n'th position is used for validation only
-epochs: the amount of passes over the training data
-batch size: positions per gradient step (0 = full batch)
-lr: the learning rate. This is how aggressive the learning is.
-lr step rate: the learning rate is multiplied by this every 'lr drop rate' epochs
-lr drop rate: the amount of epochs between each learning rate reduction
-```
+The defaults match the previous tuner: Adam (without bias correction) with mini-batches of 16384 positions for 100 epochs, the learning rate multiplied by 0.3 every 25 epochs, MSE loss and 10% of the positions kept for validation. See [mtune/README.md](mtune/README.md) for what the dashboard and the final report show, and for the other optimizers, schedules and losses.

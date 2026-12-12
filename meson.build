@@ -30,8 +30,11 @@ fmt_dep = fmt.get_variable('fmt_dep')
 fathom = subproject('fathom')
 fathom_dep = fathom.get_variable('fathom_dep')
 
+# mtune: the tuner library - the engine only uses its header only trace macros (compiled out unless tuning)
+mtune_inc = include_directories('tuner/mtune/include')
+
 meltdown_dep = declare_dependency(
-  include_directories: ['src', version_inc],
+  include_directories: ['src', version_inc, mtune_inc],
   dependencies: [magic_enum_dep, fmt_dep, fathom_dep]
 )
 
@@ -46,7 +49,7 @@ endif
 
 # build tuner instead of meltdown engine
 if get_option('tuning') == true
-  add_project_arguments('-DTUNING', language : 'cpp')
+  add_project_arguments('-DTUNING', '-DMTUNE_TRACING', language : 'cpp')
   subdir('tuner')
 else
   meltdown = executable('meltdown-chess-engine', 'src/main.cpp',
