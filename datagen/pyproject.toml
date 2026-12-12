@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meltdown-datagen"
+version = "0.1.0"
+description = "Generate, inspect and merge training data for the Meltdown tuner"
+requires-python = ">=3.10"
+dependencies = ["rich>=13"]
+
+[project.scripts]
+meltdown-datagen = "meltdown_datagen.cli:main"
+
+[tool.setuptools]
+packages = ["meltdown_datagen"]
