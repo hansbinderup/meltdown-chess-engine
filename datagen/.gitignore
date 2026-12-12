@@ -1,0 +1,4 @@
+# generated training data
+data/
+*.egg-info/
+__pycache__/

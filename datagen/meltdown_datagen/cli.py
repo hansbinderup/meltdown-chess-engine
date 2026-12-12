@@ -1,0 +1,90 @@
+"""meltdown-datagen: generate, inspect and merge training data for the Meltdown tuner."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import time
+from pathlib import Path
+
+from rich.console import Console
+
+from meltdown_datagen.report import merge_command, stats_command
+from meltdown_datagen.run import RunConfig, run
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_ENGINE = REPO_ROOT / ".build" / "meltdown-chess-engine"
+DEFAULT_DATA_DIR = REPO_ROOT / "datagen" / "data"
+
+
+def _positive(value: str) -> int:
+    number = int(value.replace("_", "").replace(",", ""))
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return number
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="meltdown-datagen", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run_parser = commands.add_parser("run", help="generate training data with a live dashboard")
+    run_parser.add_argument("--engine", type=Path, default=DEFAULT_ENGINE, help=f"engine binary (default: {DEFAULT_ENGINE})")
+    run_parser.add_argument("--output", type=Path, help="output directory (default: datagen/data/<timestamp>)")
+    run_parser.add_argument("-j", "--workers", type=_positive, default=max((os.cpu_count() or 2) - 1, 1), help="engine processes (default: cores - 1)")
+    run_parser.add_argument("-n", "--positions", type=_positive, default=1_000_000, help="stop after this many positions (default: 1,000,000)")
+    run_parser.add_argument("--nodes", type=_positive, help="fixed soft node limit per move (sets --min-nodes and --max-nodes)")
+    run_parser.add_argument("--min-nodes", type=_positive, default=3000, help="min soft node limit per move (default: 3000)")
+    run_parser.add_argument("--max-nodes", type=_positive, default=10000, help="max soft node limit per move (default: 10000)")
+    run_parser.add_argument("--positions-per-game", type=_positive, default=10, help="max positions kept per game (default: 10)")
+    run_parser.add_argument("--seed", type=int, default=None, help="base seed - worker i uses seed + i (default: time based)")
+    run_parser.add_argument("--hash", type=_positive, default=16, help="hash size in MB per worker (default: 16)")
+    run_parser.add_argument("--syzygy", help="syzygy table path for exact endgame results")
+
+    stats_parser = commands.add_parser("stats", help="show the distribution of a training data set")
+    stats_parser.add_argument("paths", type=Path, nargs="+", help=".book files or directories")
+    stats_parser.add_argument("--reference", type=Path, help="compare against another .book file (eg. lichess-big3-resolved)")
+    stats_parser.add_argument("--json", action="store_true", help="print the stats as json")
+
+    merge_parser = commands.add_parser("merge", help="merge .book files: drop duplicates and invalid lines, shuffle")
+    merge_parser.add_argument("paths", type=Path, nargs="+", help=".book files or directories")
+    merge_parser.add_argument("-o", "--output", type=Path, required=True, help="merged output file")
+    merge_parser.add_argument("--seed", type=int, default=0, help="shuffle seed (default: 0)")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    console = Console()
+
+    if args.command == "run":
+        min_nodes = args.nodes or args.min_nodes
+        max_nodes = args.nodes or args.max_nodes
+        if max_nodes < min_nodes:
+            console.print("[red]--max-nodes must be >= --min-nodes[/red]")
+            return 2
+
+        seed = args.seed if args.seed is not None else int(time.time())
+        output = args.output or DEFAULT_DATA_DIR / time.strftime("%Y%m%d-%H%M%S")
+        config = RunConfig(
+            engine=args.engine.resolve(),
+            output=output.resolve(),
+            workers=args.workers,
+            target_positions=args.positions,
+            min_nodes=min_nodes,
+            max_nodes=max_nodes,
+            positions_per_game=args.positions_per_game,
+            seed=seed,
+            hash_mb=args.hash,
+            syzygy=args.syzygy,
+        )
+        return run(config, console)
+
+    if args.command == "stats":
+        return stats_command(args.paths, args.reference, args.json, console)
+
+    if args.command == "merge":
+        return merge_command(args.paths, args.output, args.seed, console)
+
+    return 2

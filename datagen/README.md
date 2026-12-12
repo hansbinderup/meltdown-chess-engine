@@ -1,0 +1,68 @@
+# Meltdown datagen
+
+Generates our own training data for the [tuner](../tuner/README.md) by letting Meltdown play itself.
+
+The engine does the heavy lifting (`meltdown-chess-engine datagen ...`). This tool runs one engine process per core, shows live stats while they generate and merges the results into a single file for the tuner.
+
+## Setup
+
+```
+./scripts/build.sh                 # builds .build/meltdown-chess-engine
+pip install -e datagen             # installs the 'meltdown-datagen' command (requires python 3.10+)
+```
+
+Without installing: `cd datagen && python -m meltdown_datagen ...` (requires `pip install rich`).
+
+## Usage
+
+```
+# generate 5M positions on all cores but one - stop any time with ctrl+c
+meltdown-datagen run -n 5000000
+
+# merge the worker files: drop duplicates and invalid lines, shuffle
+meltdown-datagen merge datagen/data/<run> -o datagen/data/meltdown-5m.book
+
+# inspect a data set - optionally compared to another one
+meltdown-datagen stats datagen/data/meltdown-5m.book --reference tuner/training-data/lichess-big3-resolved.book
+```
+
+Useful `run` options:
+
+```
+-j, --workers            engine processes (default: cores - 1)
+-n, --positions          stop after this many positions
+--min-nodes/--max-nodes  soft node limit per move - picked randomly per game (default: 3000-10000)
+--nodes                  fixed node limit per move
+--positions-per-game     max positions kept per game (default: 10)
+--syzygy                 syzygy path - endgames are ended with the exact tablebase result
+--seed                   base seed - worker i uses seed + i (runs are reproducible)
+```
+
+Each run is written to its own directory with the worker files (`worker_XX.book`), the run config (`run.json`), the final stats (`stats.json`) and the engine's stderr (`worker_XX.log`).
+
+## How the data is generated
+
+For each game the engine:
+
+1. Plays 6-10 random moves from the start position. The opening is discarded if the position is too unbalanced.
+2. Plays the game with a soft node limit per move.
+3. Records the quiet positions: not in check, the best move is not a capture or promotion, and the game is not already decided.
+4. Ends the game by checkmate, stalemate, repetition, the fifty move rule, insufficient material, syzygy or adjudication (decisive or drawn scores for several moves).
+5. Keeps a random sample of the recorded positions and labels them with the game result.
+
+The output uses the tuner's format with the search score (white's view, engine units) as an extra field for blended labels later:
+
+```
+<fen> [<result>] <score>
+```
+
+## Is the data any good?
+
+The dashboard and `stats` show the distributions that most often reveal biased data:
+
+* **Results**: a high draw rate usually means too few nodes or too much draw adjudication.
+* **Game phase**: compare with the reference - long games produce many endgame positions.
+* **Side to move** should be close to 50%.
+* **Duplicates**: a high rate means the openings are not random enough.
+
+The real test is a tuning run on the data followed by an SPRT against the terms tuned on lichess-big3-resolved.
