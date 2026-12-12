@@ -119,6 +119,40 @@ TEST_CASE("Scoring", "[scoring]")
         }
     }
 
+    SECTION("Test mirrored positions")
+    {
+        /* openings, closed and open middlegames, imbalances and endgames
+         * covers the pawn structure, piece, threat and passed pawn terms and the eg scale factors */
+        const auto fens = std::to_array<std::string_view>({
+            "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "rnbqkbnr/pp3ppp/4p3/2ppP3/3P4/2P5/PP3PPP/RNBQKBNR w KQkq - 0 5",
+            "r1bq1rk1/pp1nbppp/2p1p3/3pP3/3P4/2NB1N2/PPP2PPP/R1BQ1RK1 w - - 0 9",
+            "r2q1rk1/1b1nbppp/p2ppn2/1p6/3NP3/1BN1BP2/PPPQ2PP/2KR3R w - - 0 11",
+            "r1b1kb1r/pp3ppp/1qn1pn2/2pp4/3P1B2/2P1PN2/PP1N1PPP/R2QKB1R w KQkq - 0 7",
+            "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 b - - 3 10",
+            "2r3k1/5ppp/8/1PP5/8/8/5PPP/3R2K1 w - - 0 30",
+            "6k1/5ppp/8/8/8/2rr4/5PPP/4Q1K1 w - - 0 35",
+            "4k3/8/3bn3/8/8/8/3Q4/4K3 w - - 0 1",
+            "4k3/pp1n1b2/2p1r3/8/8/2P1R3/PP1N1B2/4K3 w - - 0 1",
+            "8/5pk1/6p1/8/5PKP/6P1/4R3/r7 w - - 0 1",
+            "8/8/4k3/8/3b4/8/3RK3/8 b - - 12 70",
+            "8/2k5/1p6/1P1K4/P7/8/6p1/8 b - - 0 50",
+            "8/8/4k3/8/2PPP3/8/5K2/8 w - - 0 60",
+            "8/5k2/8/4n3/8/2B5/4K3/8 w - - 45 90",
+        });
+
+        for (const auto fen : fens) {
+            const auto board = parsing::FenParser::parse(fen);
+            const auto mirrored = parsing::FenParser::parse(mirrorFen(fen));
+
+            REQUIRE(board.has_value());
+            REQUIRE(mirrored.has_value());
+
+            INFO(fen);
+            REQUIRE(staticEval.get(*board) == staticEval.get(*mirrored));
+        }
+    }
+
     SECTION("Test eg scale factors")
     {
         /* the strong side is the side the eg score favors */
