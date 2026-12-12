@@ -292,7 +292,7 @@ private:
         movegen::Move bestMove;
 
         for (uint8_t d = 1; d <= depth; d++) {
-            if (isMain && !TimeManager::timeForAnotherSearch(d)) {
+            if (isMain && !TimeManager::timeForAnotherSearch(d, searcher.getNodes())) {
                 break;
             }
 

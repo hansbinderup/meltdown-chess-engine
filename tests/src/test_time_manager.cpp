@@ -1,6 +1,7 @@
 #include "core/bit_board.h"
 #include "core/time_manager.h"
 #include "core/transposition.h"
+#include "evaluation/evaluator.h"
 #include "movegen/move_types.h"
 #include "parsing/fen_parser.h"
 #include "spsa/parameters.h"
@@ -347,4 +348,43 @@ TEST_CASE("TimeManager: Score trend is only used from depth 7", "[TimeManager]")
     /* rising score - 600ms > 2.5 * 0.85 * 200ms */
     TimeManager::updateMoveStability(moves[3], fullTrend, neutralNodeFraction());
     REQUIRE_FALSE(TimeManager::timeForAnotherSearch(7));
+}
+
+TEST_CASE("TimeManager: Soft node limit", "[TimeManager]")
+{
+    resetTimeManager();
+    TimeManager::setNodeLimits(1000, 5000);
+    TimeManager::startInfinite();
+
+    /* the first depth is always searched */
+    REQUIRE(TimeManager::timeForAnotherSearch(1, 2000));
+
+    REQUIRE(TimeManager::timeForAnotherSearch(2, 999));
+    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(2, 1000));
+    REQUIRE(TimeManager::hardNodeLimit() == 5000);
+
+    /* limits are cleared by a reset */
+    TimeManager::reset();
+    REQUIRE(TimeManager::timeForAnotherSearch(2, 1000000));
+}
+
+TEST_CASE("TimeManager: Hard node limit stops the search", "[TimeManager]")
+{
+    resetTimeManager();
+    core::TranspositionTable::setSizeMb(16);
+
+    evaluation::Evaluator evaluator;
+    evaluator.reset();
+
+    const auto board = parsing::FenParser::parse("r3k2r/2pb1ppp/2pp1q2/p7/1nP1B3/1P2P3/P2N1PPP/R2QK2R w KQkq a6 0 14");
+    REQUIRE(board.has_value());
+
+    constexpr uint64_t hardLimit = 5000;
+    TimeManager::setNodeLimits(hardLimit, hardLimit);
+
+    const auto move = evaluator.getBestMove(*board);
+
+    REQUIRE_FALSE(move.isNull());
+    /* the limit is checked for every node of the main searcher */
+    REQUIRE(evaluator.getNodes() <= hardLimit + 1);
 }
