@@ -129,6 +129,24 @@ Every `s_validationInterval`th position is kept out of the training and is only 
 
 If the validation error stops improving (or increases) while the training error keeps dropping, the terms are overfitting the training data - eg. a table with too many entries for the amount of positions where they apply.
 
+## Mini-batches
+
+By default the tuner uses mini-batch gradient descent: instead of one step per epoch over all training positions (full batch), each epoch takes one step per batch of `s_batchSize` positions.
+An epoch costs about the same either way, but a mini-batch epoch takes hundreds of steps, so the error converges in ~100 epochs instead of thousands.
+
+```
+full batch: 2500 epochs -> 1 step per epoch
+mini-batch: 100 epochs  -> positions / s_batchSize steps per epoch (~390 for lichess-big3 with 16384)
+```
+
+The training data is shuffled once after unpacking (with a fixed seed, so the same data gives the same tuning), and the order of the batches is shuffled every epoch.
+
+A batch gradient is noisy, so with a fixed learning rate the parameters keep jittering around the minimum. The learning rate is therefore multiplied by `s_lrStepRate` every `s_lrDropRate` epochs to let them settle.
+
+The `err` printed per epoch is the average error of the batches during that epoch (computed with the parameters before each step, so it comes for free). The exact training error with the final parameters is computed whenever the results are written. The validation error is always exact.
+
+To tune with full batch (the old behaviour), set `s_batchSize = 0`, `s_epochs = 2500` and `s_lrStepRate = 1.0`.
+
 ## K
 
 The tuner computes the K that best fits the current evaluation and prints it. A computed K close to `s_kValue` means that the current terms are on the same scale as the K used for the tuning.
@@ -145,7 +163,9 @@ The important ones for usage are:
 k: a constant that is applied to all values - should be adjusted based on the final tuning (if values are too high/low)
 use computed k: tune with the computed K instead of k
 validation interval: every n'th position is used for validation only
+epochs: the amount of passes over the training data
+batch size: positions per gradient step (0 = full batch)
 lr: the learning rate. This is how aggressive the learning is.
-lr step rate: reduction of the learning rate for each given step
-lr drop rate: the amount of steps untill lr rate is reduced
+lr step rate: the learning rate is multiplied by this every 'lr drop rate' epochs
+lr drop rate: the amount of epochs between each learning rate reduction
 ```

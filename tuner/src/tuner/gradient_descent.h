@@ -6,7 +6,10 @@
 
 #include <fmt/chrono.h>
 
+#include <algorithm>
 #include <cmath>
+#include <random>
+#include <span>
 
 namespace tuner {
 
@@ -28,7 +31,8 @@ double linearEvaluation(const TrainingData& data, const GradientArray& params)
     return mgScore * data.pFactors[GamePhaseMg] + egScore * data.pFactors[GamePhaseEg];
 }
 
-static void updateSingleGradient(const TrainingData& data, GradientArray& gradient, const GradientArray& params, double K)
+/* adds the gradient of a single position and returns its squared error */
+static double updateSingleGradient(const TrainingData& data, GradientArray& gradient, const GradientArray& params, double K)
 {
     const double E = linearEvaluation(data, params);
     const double S = sigmoid(K, E);
@@ -41,18 +45,24 @@ static void updateSingleGradient(const TrainingData& data, GradientArray& gradie
         gradient[GamePhaseMg][term.index] += mgBase * term.weight;
         gradient[GamePhaseEg][term.index] += egBase * term.weight;
     }
+
+    return (data.result - S) * (data.result - S);
 }
 
-static void computeGradient(const std::vector<TrainingData>& data, GradientArray& gradient, const GradientArray& params, double K)
+/* computes the gradient of the given batch and returns the sum of its squared errors
+ * NOTE: the errors are computed with the parameters before the step - ie. it's the error the batch "sees" */
+static double computeGradient(std::span<const TrainingData> batch, GradientArray& gradient, const GradientArray& params, double K)
 {
+    double totalError = 0.0;
+
     // clang-format off
-    #pragma omp parallel shared(gradient)
+    #pragma omp parallel shared(gradient) reduction(+ : totalError)
     {
         GradientArray local = {};
 
         #pragma omp for schedule(static)
-        for (const auto& d : data) {
-            updateSingleGradient(d, local, params, K);
+        for (const auto& d : batch) {
+            totalError += updateSingleGradient(d, local, params, K);
         }
 
         #pragma omp critical
@@ -62,6 +72,44 @@ static void computeGradient(const std::vector<TrainingData>& data, GradientArray
         }
     }
     // clang-format on
+
+    return totalError;
+}
+
+/* the state of the optimizer - kept together so it can be stepped from anywhere (and later saved / resumed) */
+struct AdamState {
+    GradientArray params {};
+    GradientArray momentum {};
+    GradientArray velocity {};
+};
+
+/* one Adam step with the gradient of a batch of the given size */
+static void adamStep(AdamState& state, const GradientArray& gradient, double batchSize, double K, double learningRate)
+{
+    for (size_t phase = 0; phase < s_gamePhases; phase++) {
+        for (size_t i = 0; i < s_nTerms; i++) {
+            const double grad = (-K / 200.0) * gradient[phase][i] / batchSize;
+
+            state.momentum[phase][i] = s_beta1 * state.momentum[phase][i] + (1.0 - s_beta1) * grad;
+            state.velocity[phase][i] = s_beta2 * state.velocity[phase][i] + (1.0 - s_beta2) * grad * grad;
+
+            state.params[phase][i] -= learningRate * state.momentum[phase][i] / (1e-8 + sqrt(state.velocity[phase][i]));
+        }
+    }
+}
+
+/* splits the training data into batches of s_batchSize (the last one might be smaller)
+ * s_batchSize == 0 gives a single batch with all positions (full batch) */
+static std::vector<std::span<const TrainingData>> createBatches(const std::vector<TrainingData>& data)
+{
+    const size_t batchSize = s_batchSize == 0 ? data.size() : s_batchSize;
+
+    std::vector<std::span<const TrainingData>> batches;
+    for (size_t start = 0; start < data.size(); start += batchSize) {
+        batches.emplace_back(data.data() + start, std::min(batchSize, data.size() - start));
+    }
+
+    return batches;
 }
 
 static double tunedEvaluationError(const std::vector<TrainingData>& data, const GradientArray& params, double K)
@@ -163,12 +211,12 @@ static void runGradientDescentTuning()
 {
     using namespace std::chrono;
 
-    const auto trainingSet = tuner::unpackTrainingData();
+    auto trainingSet = tuner::unpackTrainingData();
     if (!trainingSet.has_value() || trainingSet->training.empty() || trainingSet->validation.empty()) {
         exit(1);
     }
 
-    const auto& trainingData = trainingSet->training;
+    auto& trainingData = trainingSet->training;
     const auto& validationData = trainingSet->validation;
 
     verifyLinearEvaluation(trainingData);
@@ -176,44 +224,44 @@ static void runGradientDescentTuning()
     const double K = s_useComputedK ? optimalK : s_kValue;
     fmt::println("Tuning with K: {:.4f}\n", K);
 
-    GradientArray params = {};
-    GradientArray momentum = {};
-    GradientArray velocity = {};
+    /* shuffle once so each batch is a random sample - the training data is often sorted by game
+     * the batch order is reshuffled every epoch, while each batch stays contiguous in memory */
+    std::mt19937_64 rng { s_shuffleSeed };
+    std::shuffle(trainingData.begin(), trainingData.end(), rng);
+    auto batches = createBatches(trainingData);
 
+    fmt::println("Batches: {} of {} positions\n", batches.size(), batches.front().size());
+
+    AdamState state {};
     const auto startTime = steady_clock::now();
-    const double positions = static_cast<double>(trainingData.size());
 
     for (size_t epoch = 1; epoch < s_epochs + 1; epoch++) {
-        GradientArray gradient {};
+        std::shuffle(batches.begin(), batches.end(), rng);
 
-        computeGradient(trainingData, gradient, params, K);
+        const double learningRate = s_learningRate * pow(s_lrStepRate, static_cast<double>((epoch - 1) / s_lrDropRate));
 
-        for (size_t i = 0; i < s_nTerms; i++) {
-            const double mg_grad = (-K / 200.0) * gradient[GamePhaseMg][i] / positions;
-            const double eg_grad = (-K / 200.0) * gradient[GamePhaseEg][i] / positions;
-
-            momentum[GamePhaseMg][i] = s_beta1 * momentum[GamePhaseMg][i] + (1.0 - s_beta1) * mg_grad;
-            momentum[GamePhaseEg][i] = s_beta1 * momentum[GamePhaseEg][i] + (1.0 - s_beta1) * eg_grad;
-
-            velocity[GamePhaseMg][i] = s_beta2 * velocity[GamePhaseMg][i] + (1.0 - s_beta2) * pow(mg_grad, 2);
-            velocity[GamePhaseEg][i] = s_beta2 * velocity[GamePhaseEg][i] + (1.0 - s_beta2) * pow(eg_grad, 2);
-
-            params[GamePhaseMg][i] -= s_learningRate * momentum[GamePhaseMg][i] / (1e-8 + sqrt(velocity[GamePhaseMg][i]));
-            params[GamePhaseEg][i] -= s_learningRate * momentum[GamePhaseEg][i] / (1e-8 + sqrt(velocity[GamePhaseEg][i]));
+        double runningError = 0.0;
+        for (const auto& batch : batches) {
+            GradientArray gradient {};
+            runningError += computeGradient(batch, gradient, state.params, K);
+            adamStep(state, gradient, static_cast<double>(batch.size()), K, learningRate);
         }
 
-        const double trainingError = tunedEvaluationError(trainingData, params, K);
-        const double validationError = tunedEvaluationError(validationData, params, K);
+        /* training error is the average error over the epoch's batches (free to compute)
+         * the exact error with the final parameters is only computed when writing the results */
+        const double trainingError = runningError / static_cast<double>(trainingData.size());
+        const double validationError = tunedEvaluationError(validationData, state.params, K);
 
         const duration<double> timeSpent = steady_clock::now() - startTime;
         const auto timeLeft = estimateTimeLeft(timeSpent, epoch);
         const double progress = 100.0 / s_epochs * epoch;
 
-        fmt::println("Epoch: {} [{:.2f}%] | err: {:.8f} | val err: {:.8f} | elapsed: {:%M:%S} | eta: {:%M:%S}",
-            epoch, progress, trainingError, validationError, duration_cast<seconds>(timeSpent), timeLeft);
+        fmt::println("Epoch: {} [{:.2f}%] | lr: {:.4f} | err: {:.8f} | val err: {:.8f} | elapsed: {:%M:%S} | eta: {:%M:%S}",
+            epoch, progress, learningRate, trainingError, validationError, duration_cast<seconds>(timeSpent), timeLeft);
 
-        if (epoch % s_parameterPrintRate == 0) {
-            prettyPrintToFile(params, epoch, K, trainingError, validationError);
+        if (epoch % s_parameterPrintRate == 0 || epoch == s_epochs) {
+            const double exactError = tunedEvaluationError(trainingData, state.params, K);
+            prettyPrintToFile(state.params, epoch, K, exactError, validationError);
         }
     }
 }

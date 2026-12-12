@@ -1,4 +1,5 @@
 #include "fmt/base.h"
+#include "fmt/format.h"
 #include "tuner/gradient_descent.h"
 
 int main()
@@ -9,8 +10,12 @@ int main()
                  "Threads: {}\n"
                  "Positions: {}\n"
                  "Terms: {}\n"
-                 "Learning rate: {:.2f}\n\n",
-        tuner::s_threads, tuner::s_positions, tuner::s_nTerms, tuner::s_learningRate);
+                 "Epochs: {}\n"
+                 "Batch size: {}\n"
+                 "Learning rate: {:.2f} (x{:.2f} every {} epochs)\n\n",
+        tuner::s_threads, tuner::s_positions, tuner::s_nTerms, tuner::s_epochs,
+        tuner::s_batchSize == 0 ? std::string("full batch") : std::to_string(tuner::s_batchSize),
+        tuner::s_learningRate, tuner::s_lrStepRate, tuner::s_lrDropRate);
 
     tuner::runGradientDescentTuning();
 
