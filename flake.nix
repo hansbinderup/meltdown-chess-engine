@@ -33,6 +33,8 @@
               pkgs.python3
               pkgs.fastchess
               pkgs.jq # tests/fastchess/run-sprt.sh
+              pkgs.wget # tuner/scripts/download-training-data.sh
+              pkgs.p7zip # 7z for tuner/scripts/download-training-data.sh
             ];
 
             # the nix cc wrapper adds -D_FORTIFY_SOURCE which warns on -O0 debug builds
