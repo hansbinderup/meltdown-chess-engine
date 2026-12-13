@@ -76,6 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     console = Console()
+    # the dashboard gets hard to read when stretched across a wide terminal
+    console.width = min(console.width, 140)
 
     if args.command == "run":
         min_nodes = args.nodes or args.min_nodes
