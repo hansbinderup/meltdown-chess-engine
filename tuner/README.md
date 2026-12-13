@@ -8,7 +8,7 @@ Special thanks to [Sam Roelants](https://github.com/sroelants) / [Simbelmyne](ht
 
 ## How to run the tuner
 
-The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z), or any book with `<fen> [<result>]` lines (`<fen> [<result>] <score>` from our own datagen also works).
+The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z), or any book in the common formats: `<fen> [<result>]`, `<fen> [<result>] <score>` (our own datagen), EPD with `c9 "1-0";` or `<fen> | <score> | <wdl>`.
 
 1. Download training data by running `tuner/scripts/download-training-data.sh`
 2. Run `tuner/scripts/run.sh` (arguments are passed on to the tuner, see `run.sh --help`)
@@ -23,14 +23,17 @@ The results are automatically written to the file `tuned_terms.h` in the `evalua
 
 The tuning itself is done by [meltune](https://github.com/hansbinderup/meltune), a standalone tuner that any engine can plug into. It is pulled in as a meson subproject (`subprojects/meltune.wrap`). Meltdown's part is small:
 
-* `src/evaluation/term_tracer.h` declares the trace from `TERM_LIST` with the meltune macros
+* `src/evaluation/term_tracer.h` declares the trace from `TERM_LIST` with the meltune macros (`thread_local`, as books are traced on all cores)
 * the `ADD_SCORE` macros in `term_methods.h` trace each term with `MELTUNE_TRACE(...)` - this only exists in tuning builds, so the engine itself is unchanged
-* `tuner/src` traces a book with the static evaluation and hands it to meltune, and writes `tuned_terms.h` from the results
+* `tuner/src` tells meltune how to trace one position (`tuner/src/tuner/traces.h`: the layout with the current values, the phase / scale factor / fifty move factors and the format of `tuned_terms.h`). `meltune::runTuner` does the rest: book reading, tracing on all cores, the dashboard and writing `tuned_terms.h`
 
 ```
-meltdown-tuner [book] [options]           trace the book, tune and write tuned_terms.h
-meltdown-tuner export [book] <out.mlt>    trace the book for the standalone 'meltune' binary
+meltdown-tuner [book|data.mlt] [options]   trace the book (or load a traced file), tune and write tuned_terms.h
+meltdown-tuner export [book] <out.mlt>     only trace the book - tune the file later
+meltdown-tuner info [book|data.mlt]        data set summary, trace check and fitted K
 ```
+
+`--output FILE` writes the tuned terms somewhere else than `src/evaluation/generated/tuned_terms.h`.
 
 The options (optimizer, schedule, loss, K, epochs, ...) are the same as for meltune - see [meltune](https://github.com/hansbinderup/meltune). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 

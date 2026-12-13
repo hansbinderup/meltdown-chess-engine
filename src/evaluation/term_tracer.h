@@ -16,6 +16,7 @@ constexpr size_t s_termCount = meltune::countParameters(s_termInfos);
 
 static_assert(sizeof(Terms) == s_termCount * sizeof(TermScore), "terms and traces must have the same layout");
 
-MELTUNE_TRACE(static inline TermTracer s_trace {};)
+/* thread_local: the tuner traces books on all cores, every thread with its own trace */
+MELTUNE_TRACE(inline thread_local TermTracer s_trace {};)
 
 }

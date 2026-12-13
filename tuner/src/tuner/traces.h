@@ -1,21 +1,16 @@
 #pragma once
 
-/* turns meltdown's evaluation of a book of positions into meltune traces */
+/* meltdown's side of meltune: the terms with their current values and how one position is traced */
 
 #include "core/bit_board.h"
 #include "evaluation/static_evaluation.h"
 #include "evaluation/term_tracer.h"
 #include "parsing/fen_parser.h"
 
-#include "meltune/dataset.h"
+#include "meltune/engine.h"
 
-#include "fmt/base.h"
-
-#include <charconv>
-#include <fstream>
-#include <optional>
-#include <string>
-#include <string_view>
+#include <algorithm>
+#include <utility>
 
 namespace tuner {
 
@@ -32,46 +27,6 @@ inline meltune::Layout createLayout()
     return layout;
 }
 
-struct BookEntry {
-    float result;
-    std::optional<float> score;
-};
-
-/* "<fen> [<result>]" or "<fen> [<result>] <score>" (datagen output - score is white's pov in engine units) */
-inline std::optional<BookEntry> parseBookEntry(std::string_view line)
-{
-    const size_t open = line.rfind('[');
-    const size_t close = line.rfind(']');
-    if (open == std::string_view::npos || close == std::string_view::npos || close < open) {
-        return std::nullopt;
-    }
-
-    const std::string_view result = line.substr(open + 1, close - open - 1);
-    BookEntry entry {};
-    if (result == "1.0" || result == "1") {
-        entry.result = 1.0f;
-    } else if (result == "0.5") {
-        entry.result = 0.5f;
-    } else if (result == "0.0" || result == "0") {
-        entry.result = 0.0f;
-    } else {
-        return std::nullopt;
-    }
-
-    std::string_view rest = line.substr(close + 1);
-    while (!rest.empty() && rest.front() == ' ') {
-        rest.remove_prefix(1);
-    }
-
-    int score = 0;
-    const auto [ptr, ec] = std::from_chars(rest.data(), rest.data() + rest.size(), score);
-    if (ec == std::errc() && ptr != rest.data()) {
-        entry.score = static_cast<float>(score);
-    }
-
-    return entry;
-}
-
 /* everything the static evaluation multiplies the mg and eg scores with: game phase, eg scale factor
  * and fifty move scaling - this way the linear evaluation mirrors the static evaluation exactly */
 inline std::pair<float, float> computeFactors(const BitBoard& board, uint8_t scaleFactor)
@@ -84,60 +39,64 @@ inline std::pair<float, float> computeFactors(const BitBoard& board, uint8_t sca
     return { static_cast<float>(mgFactor * fiftyMoveFactor), static_cast<float>(egFactor * fiftyMoveFactor) };
 }
 
-/* calls sink(info, trace) for each valid position of the book */
-template<typename Sink>
-size_t traceBook(const std::string& path, size_t maxPositions, Sink&& sink)
+/* traces one position - meltune calls this from all threads, so the evaluation and the trace are per thread */
+inline bool tracePosition(const meltune::BookLine& line, meltune::PositionSink& sink)
 {
-    std::ifstream file(path);
-    if (!file) {
-        fmt::println("{} could not be opened. Run 'download-training-data.sh' from the 'tuner/scripts' directory", path);
-        return 0;
+    thread_local evaluation::StaticEvaluation staticEval {};
+
+    const auto board = parsing::FenParser::parse(line.fen);
+    if (!board.has_value()) {
+        return false;
     }
 
-    evaluation::StaticEvaluation staticEval {};
-    size_t count = 0;
-    size_t skipped = 0;
+    /* trace should always be reset between each evaluation */
+    evaluation::s_trace = {};
+    const Score score = staticEval.get(*board);
 
-    std::string line;
-    while (count < maxPositions && std::getline(file, line)) {
-        /* trace should always be reset between each evaluation */
-        evaluation::s_trace = {};
+    /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
+    const auto [mgFactor, egFactor] = computeFactors(*board, staticEval.getLastScaleFactor());
 
-        const auto board = parsing::FenParser::parse(line);
-        const auto entry = parseBookEntry(line);
-        if (!board.has_value() || !entry.has_value()) {
-            if (skipped++ < 10) {
-                fmt::println("skipping invalid line: {}", line);
-            }
-            continue;
-        }
+    sink.add({ .mgFactor = mgFactor,
+                 .egFactor = egFactor,
+                 .staticEval = static_cast<float>(board->player == PlayerWhite ? score : -score) },
+        meltune::flatTrace(evaluation::s_trace));
 
-        const Score score = staticEval.get(*board);
+    return true;
+}
 
-        /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
-        const auto [mgFactor, egFactor] = computeFactors(*board, staticEval.getLastScaleFactor());
+/* tuned_terms.h - one entry per line, as clang-format leaves it */
+inline meltune::HeaderFormat tunedTermsFormat()
+{
+    return {
+        .prologue = R"(#pragma once
 
-        const meltune::PositionInfo info {
-            .result = entry->result,
-            .score = entry->score.value_or(std::numeric_limits<float>::quiet_NaN()),
-            .mgFactor = mgFactor,
-            .egFactor = egFactor,
-            .offset = 0.0f,
-            .staticEval = static_cast<float>(board->player == PlayerWhite ? score : -score),
-        };
+/* ===========================================================
+   Auto-Generated Tuning Parameters
+   -----------------------------------------------------------
+   Generated: {date} at {time}
+   -----------------------------------------------------------
+   Parameters:
+     ▸ K-value          = {k}
+     ▸ Learning Rate    = {lr}
+     ▸ Epochs           = {epoch}
+     ▸ Positions        = {positions}
+     ▸ Error            = {train_loss}
+     ▸ Validation error = {validation_loss}
+   -----------------------------------------------------------
+   See the 'tuner/' for more information on how to generate
+   =========================================================== */
 
-        sink(info, meltune::flatTrace(evaluation::s_trace));
+#include "evaluation/terms.h"
 
-        if (++count % 1000000 == 0) {
-            fmt::println("traced {} positions..", count);
-        }
-    }
+namespace evaluation {{
 
-    if (skipped > 0) {
-        fmt::println("skipped {} invalid lines", skipped);
-    }
-
-    return count;
+constexpr Terms s_terms = {{
+)",
+        .tableBegin = "    .{name} = {{\n",
+        .entry = "        TermScore({mg}, {eg}),\n",
+        .tableEnd = "    }},\n",
+        .epilogue = "}};\n}}\n",
+    };
 }
 
 }
