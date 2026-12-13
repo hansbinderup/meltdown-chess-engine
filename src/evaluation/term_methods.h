@@ -648,12 +648,16 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
     TermScore score(0, 0);
 
     constexpr Player opponent = nextPlayer(player);
-    constexpr Piece theirPawns = player == PlayerWhite ? BlackPawn : WhitePawn;
     constexpr Piece theirKing = player == PlayerWhite ? BlackKing : WhiteKing;
 
     const uint64_t passedPawns = ctx.passedPawns[player];
     const auto theirKingPos = utils::lsbToPosition(board.pieces[theirKing]);
-    const bool kingPawnsOnly = board.occupation[opponent] == (board.pieces[theirKing] | board.pieces[theirPawns]);
+
+    /* the square rule only decides pure pawn endings - with pieces on the board the position is
+     * decided by them, and the bonus would only count in the few positions where one side has pieces
+     * left (its mg value can't be tuned there) */
+    const uint64_t kingsAndPawns = board.pieces[WhiteKing] | board.pieces[BlackKing] | board.pieces[WhitePawn] | board.pieces[BlackPawn];
+    const bool pawnEnding = board.occupation[Both] == kingsAndPawns;
     const bool tempo = board.player == opponent;
 
     utils::bitIterate(passedPawns, [&](BoardPosition pos) {
@@ -680,7 +684,7 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
         /* pawn square rule https://www.chess.com/terms/square-rule-chess */
         const uint8_t promotionDistance = 7 - row;
         const uint8_t distanceToTheirKing = utils::absoluteDistance(pos, theirKingPos);
-        const bool pawnSquareRule = kingPawnsOnly
+        const bool pawnSquareRule = pawnEnding
             && promotionDistance <= 4 /* only apply square rule when relevant */
             && promotionDistance < (distanceToTheirKing - static_cast<uint8_t>(tempo));
 

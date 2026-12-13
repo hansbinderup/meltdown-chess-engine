@@ -117,7 +117,7 @@ constexpr Terms s_terms = {
         TermScore(0, 0),
     },
     .pawnSquareRuleBonus = {
-        TermScore(-26, 216),
+        TermScore(0, 216),
     },
     .pawnShieldBonus = {
         TermScore(32, -17),
