@@ -8,10 +8,19 @@ The engine does the heavy lifting (`meltdown-chess-engine datagen ...`). This to
 
 ```
 ./scripts/build.sh                 # builds .build/meltdown-chess-engine
+```
+
+With the nix dev shell (`nix develop`), `meltdown-datagen` is already on the PATH. It is built from `datagen/`, so re-enter the shell after changing the tool, or run it from source with `cd datagen && python -m meltdown_datagen ...` (rich is included in the shell).
+
+Without nix:
+
+```
 pip install -e datagen             # installs the 'meltdown-datagen' command (requires python 3.10+)
 ```
 
-Without installing: `cd datagen && python -m meltdown_datagen ...` (requires `pip install rich`).
+Or without installing: `cd datagen && python -m meltdown_datagen ...` (requires `pip install rich`).
+
+Run it from the repository (or pass `--engine`): the default engine is `.build/meltdown-chess-engine` and runs are written to `datagen/data/`.
 
 ## Usage
 

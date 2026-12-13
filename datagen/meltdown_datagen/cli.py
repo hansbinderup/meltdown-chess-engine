@@ -12,7 +12,17 @@ from rich.console import Console
 from meltdown_datagen.report import merge_command, stats_command
 from meltdown_datagen.run import RunConfig, run
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+def _find_repo_root() -> Path:
+    """The Meltdown repository: next to this file when run from source, else the current directory or a parent of it
+    (eg. when installed with nix or a non-editable pip install)."""
+    source_root = Path(__file__).resolve().parents[2]
+    for candidate in (source_root, Path.cwd(), *Path.cwd().parents):
+        if (candidate / "datagen" / "pyproject.toml").exists():
+            return candidate
+    return Path.cwd()
+
+
+REPO_ROOT = _find_repo_root()
 DEFAULT_ENGINE = REPO_ROOT / ".build" / "meltdown-chess-engine"
 DEFAULT_DATA_DIR = REPO_ROOT / "datagen" / "data"
 
