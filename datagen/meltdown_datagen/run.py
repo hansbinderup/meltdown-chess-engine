@@ -44,6 +44,7 @@ class RunConfig:
     frc_percent: int = 0
     dfrc_percent: int = 0
     phase_balance: int = 100
+    draw_keep: int = 75
 
     def worker_command(self, worker: int) -> list[str]:
         command = [
@@ -59,6 +60,7 @@ class RunConfig:
             f"frc={self.frc_percent}",
             f"dfrc={self.dfrc_percent}",
             f"balance={self.phase_balance}",
+            f"drawkeep={self.draw_keep}",
         ]
         if self.syzygy:
             command.append(f"syzygy={self.syzygy}")
@@ -82,6 +84,7 @@ class RunStats:
     plies: int = 0
     discarded_openings: int = 0
     results: Counter = field(default_factory=Counter)
+    result_positions: Counter = field(default_factory=Counter)  # drawn games keep fewer positions (--draw-keep)
     reasons: Counter = field(default_factory=Counter)
     phases: Counter = field(default_factory=Counter)
     starts: Counter = field(default_factory=Counter)
@@ -94,6 +97,7 @@ class RunStats:
         self.plies += game["plies"]
         self.discarded_openings += game["discarded_openings"]
         self.results[f"{game['result']:.1f}"] += 1
+        self.result_positions[f"{game['result']:.1f}"] += game["kept"]
         self.reasons[game["reason"]] += 1
         self.starts[game.get("start", "Standard")] += 1
         for phase, count in enumerate(game["phases"]):
@@ -122,6 +126,7 @@ class RunStats:
             "avg_plies": round(self.plies / self.games, 1) if self.games else 0,
             "discarded_openings": self.discarded_openings,
             "results": dict(self.results),
+            "result_positions": dict(self.result_positions),
             "reasons": dict(self.reasons),
             "starts": dict(self.starts),
             "phases": {str(k): v for k, v in sorted(self.phases.items())},
@@ -164,9 +169,9 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     results = Table(title="Results (white's view)", expand=True)
     results.add_column("Result")
     results.add_column("Games", justify="right")
-    results.add_column("Share", no_wrap=True)
+    results.add_column("Positions", no_wrap=True)
     for key, label, style in (("1.0", "White wins", "white"), ("0.5", "Draw", "yellow"), ("0.0", "Black wins", "magenta")):
-        share = stats.results[key] / stats.games if stats.games else 0.0
+        share = stats.result_positions[key] / stats.positions if stats.positions else 0.0
         results.add_row(label, f"{stats.results[key]:,}", _bar(share, 12, style) + Text(f" {share:5.1%}"))
 
     reasons = Table(title="Game endings", expand=True)

@@ -45,6 +45,7 @@ Useful `run` options:
 --positions-per-game     max positions kept per game (default: 10)
 --frc                    percent of games starting from a random Chess960 position (default: 0)
 --dfrc                   percent of those where black gets another setup than white (default: 0)
+--draw-keep              percent of the kept positions written for drawn games, 0-100 (default: 75)
 --phase-balance          strength of the game phase balancing of the kept positions, 0-100 (default: 100)
 --syzygy                 syzygy path - endgames are ended with the exact tablebase result
 --seed                   base seed - worker i uses seed + i (runs are reproducible)
@@ -60,7 +61,7 @@ For each game the engine:
 2. Plays the game with a soft node limit per move.
 3. Records the quiet positions: not in check, the best move is not a capture or promotion, and the game is not already decided.
 4. Ends the game by checkmate, stalemate, repetition, the fifty move rule, insufficient material, syzygy or adjudication (decisive or drawn scores for several moves).
-5. Keeps a sample of the recorded positions, balanced by game phase (see [Phase balancing](#phase-balancing)), and labels them with the game result.
+5. Keeps a sample of the recorded positions, balanced by game phase (see [Phase balancing](#phase-balancing)), and labels them with the game result. Drawn games keep fewer positions (see [Draw rate](#draw-rate)).
 
 The output uses the tuner's format with the search score (white's view, engine units) as an extra field for blended labels later:
 
@@ -73,6 +74,10 @@ FENs use X-FEN castling rights: `KQkq` for standard chess and for the outermost 
 ### Phase balancing
 
 Games pass through the middle game phases quickly, as trades remove 2-8 phase points at once (a queen trade alone is 8). A uniform sample of the recorded positions therefore has few middle game positions (eg. ~4% in phase 15-17) and many positions with all pieces on the board. The kept positions are sampled with weight `(1 / frequency of their phase) ^ strength`, where the frequency is counted over all positions recorded so far by the worker. With the default strength (`--phase-balance 100`) the phase distribution is close to lichess-big3-resolved's. `--phase-balance 0` keeps a uniform sample. It costs no speed - the same games are played, only other positions are kept.
+
+### Draw rate
+
+Self-play between equal engines from balanced openings draws a lot: ~36% of the games, where lichess-big3-resolved has ~20% drawn positions. A wider opening limit, longer or stricter draw adjudication and a different node limit for each side all left it at 36-41% (320 games each). Drawn games therefore keep fewer positions: `--draw-keep 75` (the default) writes 75% of the usual sample for a drawn game, which gives ~31% drawn positions. It costs ~10% of the positions per second. The dashboard's result shares count positions, the game count is shown beside them.
 
 ## Is the data any good?
 
