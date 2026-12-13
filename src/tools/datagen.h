@@ -48,6 +48,10 @@ struct DatagenConfig {
     uint64_t minNodes { 5000 };
     uint64_t maxNodes { 5000 };
 
+    /* each side gets its own node limit (both picked between min and max) - games between engines of
+     * different strength are decided more often, equal strength self-play draws a lot */
+    bool nodesPerSide { false };
+
     /* amount of random moves played from the start position */
     uint8_t minRandomPlies { 6 };
     uint8_t maxRandomPlies { 10 };
@@ -66,6 +70,11 @@ struct DatagenConfig {
      * uniform sample has few of those positions. Kept positions are sampled with weight (1 / frequency
      * of their phase among all recorded positions so far) ^ strength, which flattens the distribution */
     uint8_t phaseBalancePercent { 100 };
+
+    /* share (percent) of the kept positions that is written for drawn games - self-play between equal
+     * engines draws ~36% of the games (lichess data has ~20%), and neither the opening limit, the
+     * adjudication nor uneven node limits move that much. Thinning the drawn games brings it to ~30% */
+    uint8_t drawKeepPercent { 75 };
 
     /* the opening is discarded if the position after the random moves is too unbalanced */
     Score maxOpeningScore { 150 };
@@ -131,6 +140,22 @@ struct DatagenConfig {
             frcPercent = *number;
         } else if (key == "dfrc" && *number <= 100) {
             dfrcPercent = *number;
+        } else if (key == "sidenodes" && *number <= 1) {
+            nodesPerSide = *number == 1;
+        } else if (key == "openingscore" && *number <= s_maxScore) {
+            maxOpeningScore = *number;
+        } else if (key == "winscore" && *number <= s_maxScore) {
+            winScore = *number;
+        } else if (key == "winplies") {
+            winPlies = *number;
+        } else if (key == "drawscore" && *number <= s_maxScore) {
+            drawScore = *number;
+        } else if (key == "drawplies") {
+            drawPlies = *number;
+        } else if (key == "drawminply") {
+            drawMinPly = *number;
+        } else if (key == "drawkeep" && *number <= 100) {
+            drawKeepPercent = *number;
         } else if (key == "balance" && *number <= 100) {
             phaseBalancePercent = *number;
         } else if (key == "hash") {
@@ -223,7 +248,9 @@ private:
 
         for (uint64_t game = 0; game < m_config.games; game++) {
             const auto start = std::chrono::steady_clock::now();
-            const uint64_t nodes = std::uniform_int_distribution<uint64_t>(m_config.minNodes, m_config.maxNodes)(m_rng);
+            std::uniform_int_distribution<uint64_t> nodeLimit(m_config.minNodes, m_config.maxNodes);
+            const uint64_t nodes = nodeLimit(m_rng);
+            const uint64_t blackNodes = m_config.nodesPerSide ? nodeLimit(m_rng) : nodes;
 
             uint32_t discardedOpenings = 0;
             std::optional<BitBoard> opening;
@@ -234,11 +261,11 @@ private:
             /* NOTE: the castling setup of the opening is kept until the next opening is parsed */
 
             m_records.clear();
-            const auto gameResult = playGame(*opening, nodes);
+            const auto gameResult = playGame(*opening, nodes, blackNodes);
 
             /* keep a sample of the recorded positions - the kept ones are moved to the front */
             const size_t recorded = m_records.size();
-            const size_t kept = std::min<size_t>(recorded, m_config.positionsPerGame);
+            const size_t kept = keptPositions(recorded, gameResult.result);
             sampleRecords(kept);
 
             std::array<uint32_t, s_middleGamePhase + 1> phases {};
@@ -257,6 +284,20 @@ private:
         }
 
         return 0;
+    }
+
+    /* amount of positions to keep from a game - drawn games keep fewer (see DatagenConfig)
+     * the fraction is rounded randomly, so the expected amount is exact */
+    size_t keptPositions(size_t recorded, double result)
+    {
+        const size_t kept = std::min<size_t>(recorded, m_config.positionsPerGame);
+        if (result != 0.5 || m_config.drawKeepPercent == 100) {
+            return kept;
+        }
+
+        const double expected = kept * (m_config.drawKeepPercent / 100.0);
+        const auto whole = static_cast<size_t>(expected);
+        return whole + (std::uniform_real_distribution<double>(0.0, 1.0)(m_rng) < expected - whole ? 1 : 0);
     }
 
     /* keeps a sample of `count` recorded positions at the front, balanced by game phase (see DatagenConfig)
@@ -384,7 +425,7 @@ private:
         return false;
     }
 
-    GameResult playGame(BitBoard board, uint64_t nodes)
+    GameResult playGame(BitBoard board, uint64_t whiteNodes, uint64_t blackNodes)
     {
         constexpr uint16_t maxPlies = 600;
 
@@ -426,7 +467,7 @@ private:
                 }
             }
 
-            const auto [move, score] = search(board, nodes);
+            const auto [move, score] = search(board, board.player == PlayerWhite ? whiteNodes : blackNodes);
             const Score whiteScore = board.player == PlayerWhite ? score : -score;
 
             /* quiet positions only - the static evaluation can't judge tactics */
