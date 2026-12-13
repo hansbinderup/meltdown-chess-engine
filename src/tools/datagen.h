@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <random>
 #include <string>
@@ -58,6 +60,12 @@ struct DatagenConfig {
 
     /* max amount of recorded positions for each game */
     uint16_t positionsPerGame { 10 };
+
+    /* strength (percent) of the phase balancing of the kept positions - 0 keeps a uniform random sample
+     * games pass through the middle game phases quickly (trades remove 2-8 phase points at once), so a
+     * uniform sample has few of those positions. Kept positions are sampled with weight (1 / frequency
+     * of their phase among all recorded positions so far) ^ strength, which flattens the distribution */
+    uint8_t phaseBalancePercent { 100 };
 
     /* the opening is discarded if the position after the random moves is too unbalanced */
     Score maxOpeningScore { 150 };
@@ -123,6 +131,8 @@ struct DatagenConfig {
             frcPercent = *number;
         } else if (key == "dfrc" && *number <= 100) {
             dfrcPercent = *number;
+        } else if (key == "balance" && *number <= 100) {
+            phaseBalancePercent = *number;
         } else if (key == "hash") {
             hashMb = *number;
         } else {
@@ -226,9 +236,10 @@ private:
             m_records.clear();
             const auto gameResult = playGame(*opening, nodes);
 
-            /* keep a random sample of the recorded positions */
-            std::shuffle(m_records.begin(), m_records.end(), m_rng);
-            const size_t kept = std::min<size_t>(m_records.size(), m_config.positionsPerGame);
+            /* keep a sample of the recorded positions - the kept ones are moved to the front */
+            const size_t recorded = m_records.size();
+            const size_t kept = std::min<size_t>(recorded, m_config.positionsPerGame);
+            sampleRecords(kept);
 
             std::array<uint32_t, s_middleGamePhase + 1> phases {};
             for (size_t i = 0; i < kept; i++) {
@@ -240,12 +251,53 @@ private:
 
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
             fmt::println(R"({{"game": {}, "result": {:.1f}, "reason": "{}", "plies": {}, "recorded": {}, "kept": {}, "nodes": {}, "discarded_openings": {}, "start": "{}", "ms": {}, "phases": [{}]}})",
-                game + 1, gameResult.result, magic_enum::enum_name(gameResult.reason), gameResult.plies, m_records.size(), kept,
+                game + 1, gameResult.result, magic_enum::enum_name(gameResult.reason), gameResult.plies, recorded, kept,
                 nodes, discardedOpenings, magic_enum::enum_name(m_start), elapsed.count(), fmt::join(phases, ", "));
             fflush(stdout);
         }
 
         return 0;
+    }
+
+    /* keeps a sample of `count` recorded positions at the front, balanced by game phase (see DatagenConfig)
+     * NOTE: with phase balancing only the sample is left in m_records */
+    void sampleRecords(size_t count)
+    {
+        if (m_config.phaseBalancePercent == 0) {
+            std::shuffle(m_records.begin(), m_records.end(), m_rng);
+            return;
+        }
+
+        for (const auto& record : m_records) {
+            m_recordedPhases[record.phase]++;
+        }
+
+        uint64_t total = 0;
+        for (const auto recorded : m_recordedPhases) {
+            total += recorded;
+        }
+
+        /* weighted sampling without replacement (Efraimidis-Spirakis): keep the largest u^(1/weight) */
+        const double strength = m_config.phaseBalancePercent / 100.0;
+        std::uniform_real_distribution<double> uniform(0.0, 1.0);
+
+        std::vector<std::pair<double, size_t>> keys;
+        keys.reserve(m_records.size());
+        for (size_t i = 0; i < m_records.size(); i++) {
+            const double frequency = static_cast<double>(m_recordedPhases[m_records[i].phase]) / total;
+            const double weight = std::pow(1.0 / frequency, strength);
+            keys.emplace_back(std::pow(uniform(m_rng), 1.0 / weight), i);
+        }
+
+        std::partial_sort(keys.begin(), keys.begin() + count, keys.end(), std::greater<> {});
+
+        std::vector<Record> sampled;
+        sampled.reserve(count);
+        for (size_t i = 0; i < count; i++) {
+            sampled.push_back(std::move(m_records[keys[i].second]));
+        }
+
+        m_records = std::move(sampled);
     }
 
     /* picks the start position of the game - parsing it also sets the castling setup for Chess960 */
@@ -406,6 +458,13 @@ private:
     std::mt19937_64 m_rng;
     evaluation::Evaluator m_evaluator {};
     Start m_start { Start::Standard };
+
+    /* recorded positions per game phase in this process - starts at 1 to avoid divisions by zero */
+    std::array<uint64_t, s_middleGamePhase + 1> m_recordedPhases = [] {
+        std::array<uint64_t, s_middleGamePhase + 1> phases {};
+        phases.fill(1);
+        return phases;
+    }();
 
     std::vector<uint64_t> m_hashes {};
     std::vector<Record> m_records {};
