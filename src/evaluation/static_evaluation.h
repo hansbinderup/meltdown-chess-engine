@@ -65,9 +65,8 @@ public:
         APPLY_SCORE(getKingScore, board, ctx);
 
         /* terms that consume ctx */
-        APPLY_SCORE(getKingZoneScore, ctx);
+        APPLY_SCORE(getKingSafetyScore, board, ctx);
         APPLY_SCORE(getPieceAttacksScore, board, ctx);
-        APPLY_SCORE(getChecksScore, board, ctx);
         APPLY_SCORE(getPawnPushThreatScore, board, ctx);
         APPLY_SCORE(getPassedPawnsScore, board, ctx);
 
@@ -123,16 +122,14 @@ private:
             .kingZone { attackgen::getKingAttacks<PlayerWhite>(board), attackgen::getKingAttacks<PlayerBlack>(board) },
             .kingDiagonals { movegen::getBishopMoves(whiteKingPos, occupancy), movegen::getBishopMoves(blackKingPos, occupancy) },
             .kingLines { movegen::getRookMoves(whiteKingPos, occupancy), movegen::getRookMoves(blackKingPos, occupancy) },
-            .attacksToKingZone { 0, 0 },
             .kingZoneAttacksByPiece {},
+            .kingZoneAttackersByPiece {},
             .pieceAttacks {},
             .threats { 0, 0 },
             .attacked { 0, 0 },
+            .attackedByLesser { 0, 0 },
             .passedPawns { 0, 0 },
         };
-
-        ctx.attacksToKingZone[PlayerWhite] += std::popcount(ctx.kingZone[PlayerWhite] & ctx.pawnAttacks[PlayerBlack]);
-        ctx.attacksToKingZone[PlayerBlack] += std::popcount(ctx.kingZone[PlayerBlack] & ctx.pawnAttacks[PlayerWhite]);
 
         ctx.kingZoneAttacksByPiece[PlayerWhite][Pawn] = std::popcount(ctx.kingZone[PlayerBlack] & ctx.pawnAttacks[PlayerWhite]);
         ctx.kingZoneAttacksByPiece[PlayerBlack][Pawn] = std::popcount(ctx.kingZone[PlayerWhite] & ctx.pawnAttacks[PlayerBlack]);
@@ -146,6 +143,9 @@ private:
         /* pawn and king attacks are already full attack masks (including defended pieces) */
         ctx.attacked[PlayerWhite] = ctx.pawnAttacks[PlayerWhite] | ctx.kingZone[PlayerWhite];
         ctx.attacked[PlayerBlack] = ctx.pawnAttacks[PlayerBlack] | ctx.kingZone[PlayerBlack];
+
+        ctx.attackedByLesser[PlayerWhite] = ctx.pawnAttacks[PlayerWhite];
+        ctx.attackedByLesser[PlayerBlack] = ctx.pawnAttacks[PlayerBlack];
 
         return ctx;
     }

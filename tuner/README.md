@@ -142,6 +142,19 @@ traces  linear vs static eval: avg deviation 0.704 | max 1.980  ok
 
 The deviation should only be a few points from integer rounding in the engine. A larger deviation means that a term is not traced correctly (eg. a missing `ADD_SCORE`) or that the scaling differs.
 
+## King safety
+
+King safety is not linear: the `safety` terms are summed to a king danger score for each king, which is applied as:
+
+```
+mg: -clamp(danger, 0, 4000)^2 / 720
+eg: -max(danger, 0) / 20
+```
+
+This is a meltune group (`kingSafety`): the safety inputs are traced for each king separately (`s_safetyTrace`, from the perspective of the player whose king is in danger) and added as one group instance per king, +1 for White's king and -1 for Black's. meltune computes the gradient through the formula.
+
+NOTE: the gradient of `danger^2` is zero when there's no danger, so with `--init zero` meltune starts the group inputs from their current values in `tuned_terms.h` instead of 0.
+
 ## Defaults
 
 The defaults match the previous tuner: Adam (without bias correction) with mini-batches of 16384 positions for 100 epochs, the learning rate multiplied by 0.3 every 25 epochs, MSE loss and 10% of the positions kept for validation. See [meltune](https://github.com/hansbinderup/meltune) for what the dashboard and the final report show, and for the other optimizers, schedules and losses.

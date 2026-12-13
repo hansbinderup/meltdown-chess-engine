@@ -3,6 +3,8 @@
 #include "evaluation/terms.h"
 #include "meltune/trace.h"
 
+#include <array>
+
 namespace evaluation {
 
 /* one int16_t table per term, counting how often the term is applied (+1 white, -1 black)
@@ -18,5 +20,9 @@ static_assert(sizeof(Terms) == s_termCount * sizeof(TermScore), "terms and trace
 
 /* thread_local: the tuner traces books on all cores, every thread with its own trace */
 MELTUNE_TRACE(inline thread_local TermTracer s_trace {};)
+
+/* king safety is applied non-linearly, so its inputs are traced for each king separately
+ * each trace is from the perspective of the player whose king is in danger */
+MELTUNE_TRACE(inline thread_local std::array<TermTracer, 2> s_safetyTrace {};)
 
 }
