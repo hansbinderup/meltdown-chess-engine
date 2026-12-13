@@ -65,6 +65,15 @@ The build scripts currently support Linux and Windows. The OS is automatically d
 <code>[-r]</code>: Automatically run the executable after building   
 </sub>
 
+#### Building with Nix
+
+On Linux the [Nix](https://nixos.org/download/) flake provides the same toolchain as the Docker image (clang, lld, meson, gdb, clang-format) plus fastchess for local SPRT tests:
+
+1. Enter the dev shell: `nix develop` (requires flakes - `--extra-experimental-features 'nix-command flakes'`)
+2. Run one of the build scripts from above
+
+The Windows cross compilers are only part of the Docker image.
+
 #### Building without Docker
 
 If you prefer to compile without Docker you must ensure that `meson` (min. v1.1) is installed and your compiler supports cpp23.
