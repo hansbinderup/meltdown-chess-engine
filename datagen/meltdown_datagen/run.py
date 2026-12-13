@@ -244,20 +244,21 @@ def _read_worker(index: int, process: subprocess.Popen, events: queue.Queue) -> 
     events.put((index, None))
 
 
-def check_engine(engine: Path) -> str | None:
-    """Checks that the engine supports datagen - an engine without it starts the UCI loop and waits forever."""
+def check_engine(config: RunConfig) -> str | None:
+    """Runs the engine with the workers' arguments but no games. Catches an engine without datagen (it starts the
+    UCI loop and waits forever) and an engine that is older than this tool (it rejects new arguments)."""
     with tempfile.TemporaryDirectory() as directory:
+        command = [arg for arg in config.worker_command(0) if not arg.startswith(("games=", "output="))]
+        command += ["games=0", f"output={Path(directory) / 'check.book'}"]
         try:
-            result = subprocess.run(
-                [str(engine), "datagen", "games=0", f"output={Path(directory) / 'check.book'}"],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
-            )
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.TimeoutExpired) as error:
-            return f"could not run the engine {engine}: {error}"
+            return f"could not run the engine {config.engine}: {error}"
 
     if result.returncode != 0 or result.stdout.strip():
-        return (f"{engine} doesn't support datagen - it's probably built from another branch. "
-                "Rebuild it with ./scripts/build.sh --release (or pass --engine)")
+        error = result.stderr.strip() or "no datagen support"
+        return (f"{config.engine} can't run datagen ({error}) - it's probably older than this tool or built from "
+                "another branch. Rebuild it with ./scripts/build.sh --release (or pass --engine)")
     return None
 
 
@@ -266,7 +267,7 @@ def run(config: RunConfig, console: Console) -> int:
         console.print(f"[red]engine not found: {config.engine}[/red] - build it first (eg. ./scripts/build.sh)")
         return 1
 
-    problem = check_engine(config.engine)
+    problem = check_engine(config)
     if problem:
         console.print(f"[red]{problem}[/red]")
         return 1
