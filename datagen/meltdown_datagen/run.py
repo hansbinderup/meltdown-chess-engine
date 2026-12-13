@@ -43,6 +43,7 @@ class RunConfig:
     syzygy: str | None
     frc_percent: int = 0
     dfrc_percent: int = 0
+    phase_balance: int = 100
 
     def worker_command(self, worker: int) -> list[str]:
         command = [
@@ -57,6 +58,7 @@ class RunConfig:
             f"hash={self.hash_mb}",
             f"frc={self.frc_percent}",
             f"dfrc={self.dfrc_percent}",
+            f"balance={self.phase_balance}",
         ]
         if self.syzygy:
             command.append(f"syzygy={self.syzygy}")
@@ -162,10 +164,10 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     results = Table(title="Results (white's view)", expand=True)
     results.add_column("Result")
     results.add_column("Games", justify="right")
-    results.add_column("Share")
+    results.add_column("Share", no_wrap=True)
     for key, label, style in (("1.0", "White wins", "white"), ("0.5", "Draw", "yellow"), ("0.0", "Black wins", "magenta")):
         share = stats.results[key] / stats.games if stats.games else 0.0
-        results.add_row(label, f"{stats.results[key]:,}", _bar(share, 20, style) + Text(f" {share:.1%}"))
+        results.add_row(label, f"{stats.results[key]:,}", _bar(share, 12, style) + Text(f" {share:5.1%}"))
 
     reasons = Table(title="Game endings", expand=True)
     reasons.add_column("Reason")
@@ -177,16 +179,16 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
         reasons.add_row(Text("waiting for the first game...", style="grey50"), "", "")
 
     total_phases = sum(stats.phases.values())
-    phases = Table(title="Game phase of kept positions (24 = all pieces)", expand=True)
+    phases = Table(title="Phase of kept positions (24 = all pieces)", expand=True)
     phases.add_column("Phase", justify="right")
     phases.add_column("Positions", justify="right")
-    phases.add_column("Share")
+    phases.add_column("Share", no_wrap=True)
     buckets = [(low, min(low + 2, MAX_PHASE)) for low in range(0, MAX_PHASE + 1, 3)]
     counts = [sum(stats.phases[p] for p in range(low, high + 1)) for low, high in buckets]
     peak = max(counts, default=0)
     for (low, high), count in zip(buckets, counts):
         share = count / total_phases if total_phases else 0.0
-        phases.add_row(f"{low}-{high}", f"{count:,}", _bar(count / peak if peak else 0.0, 20, "green") + Text(f" {share:.1%}"))
+        phases.add_row(f"{low}-{high}", f"{count:,}", _bar(count / peak if peak else 0.0, 12, "green") + Text(f" {share:5.1%}"))
 
     tables = Table.grid(expand=True, padding=(0, 1))
     tables.add_column(ratio=1)

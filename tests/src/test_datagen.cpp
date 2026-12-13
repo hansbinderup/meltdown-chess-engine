@@ -44,6 +44,11 @@ TEST_CASE("Datagen: Config parsing", "[datagen]")
     REQUIRE(config.dfrcPercent == 50);
     REQUIRE(config.parse("frc=101").has_value());
 
+    REQUIRE(config.phaseBalancePercent == 100);
+    REQUIRE_FALSE(config.parse("balance=0").has_value());
+    REQUIRE(config.phaseBalancePercent == 0);
+    REQUIRE(config.parse("balance=101").has_value());
+
     REQUIRE(config.parse("games").has_value());
     REQUIRE(config.parse("games=abc").has_value());
     REQUIRE(config.parse("unknown=1").has_value());
@@ -51,7 +56,7 @@ TEST_CASE("Datagen: Config parsing", "[datagen]")
 
 namespace {
 
-void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent)
+void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent, uint8_t phaseBalancePercent = 100)
 {
     const std::string output = "test_datagen_output.book";
     std::remove(output.c_str());
@@ -63,6 +68,7 @@ void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent)
     config.hashMb = 1;
     config.frcPercent = frcPercent;
     config.dfrcPercent = dfrcPercent;
+    config.phaseBalancePercent = phaseBalancePercent;
 
     REQUIRE(tools::Datagen::run(config) == 0);
 
@@ -98,4 +104,9 @@ TEST_CASE("Datagen: Generate Chess960 games", "[datagen]")
 {
     /* every game starts from a Chess960 position, half of them with different setups for white and black */
     generateGames(2, 100, 50);
+}
+
+TEST_CASE("Datagen: Generate games without phase balancing", "[datagen]")
+{
+    generateGames(2, 0, 0, 0);
 }
