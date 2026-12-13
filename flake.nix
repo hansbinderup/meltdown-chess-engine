@@ -10,8 +10,22 @@
       # linux only - windows builds (mingw) stay in the docker image
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # the datagen tool (datagen/): meltdown-datagen run|stats|merge
+      datagen = pkgs: pkgs.python3Packages.buildPythonApplication {
+        pname = "meltdown-datagen";
+        version = "0.1.0";
+        pyproject = true;
+        src = ./datagen;
+        build-system = [ pkgs.python3Packages.setuptools ];
+        dependencies = [ pkgs.python3Packages.rich ];
+      };
     in
     {
+      packages = forAllSystems (pkgs: {
+        meltdown-datagen = datagen pkgs;
+      });
+
       devShells = forAllSystems (pkgs:
         let
           # toolchain used by targets/linux-*.txt: clang, lld, llvm-ar and llvm-strip
@@ -29,7 +43,9 @@
               llvm.bintools # llvm-ar, llvm-strip
               llvm.clang-tools # clang-format (ninja clang-format) and clangd
               pkgs.gdb
-              pkgs.python3
+              # rich for running the datagen tool from source: cd datagen && python -m meltdown_datagen
+              (pkgs.python3.withPackages (ps: [ ps.rich ]))
+              (datagen pkgs) # meltdown-datagen on the PATH
               pkgs.fastchess
               pkgs.jq # tests/fastchess/run-sprt.sh
             ];
