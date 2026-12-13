@@ -6,6 +6,7 @@ import json
 import queue
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from collections import Counter, deque
@@ -157,7 +158,7 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     results = Table(title="Results (white's view)", expand=True)
     results.add_column("Result")
     results.add_column("Games", justify="right")
-    results.add_column("Share", ratio=1)
+    results.add_column("Share")
     for key, label, style in (("1.0", "White wins", "white"), ("0.5", "Draw", "yellow"), ("0.0", "Black wins", "magenta")):
         share = stats.results[key] / stats.games if stats.games else 0.0
         results.add_row(label, f"{stats.results[key]:,}", _bar(share, 20, style) + Text(f" {share:.1%}"))
@@ -168,35 +169,58 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     reasons.add_column("Share", justify="right")
     for reason, count in stats.reasons.most_common():
         reasons.add_row(reason, f"{count:,}", f"{count / stats.games:.1%}")
+    if not stats.reasons:
+        reasons.add_row(Text("waiting for the first game...", style="grey50"), "", "")
 
     total_phases = sum(stats.phases.values())
     phases = Table(title="Game phase of kept positions (24 = all pieces)", expand=True)
     phases.add_column("Phase", justify="right")
     phases.add_column("Positions", justify="right")
-    phases.add_column("Share", ratio=1)
+    phases.add_column("Share")
     buckets = [(low, min(low + 2, MAX_PHASE)) for low in range(0, MAX_PHASE + 1, 3)]
     counts = [sum(stats.phases[p] for p in range(low, high + 1)) for low, high in buckets]
     peak = max(counts, default=0)
     for (low, high), count in zip(buckets, counts):
         share = count / total_phases if total_phases else 0.0
-        phases.add_row(f"{low}-{high}", f"{count:,}", _bar(count / peak if peak else 0.0, 30, "green") + Text(f" {share:.1%}"))
-
-    worker_table = Table(title="Workers")
-    worker_table.add_column("#", justify="right")
-    worker_table.add_column("Status")
-    worker_table.add_column("Games", justify="right")
-    worker_table.add_column("Positions", justify="right")
-    worker_table.add_column("Last game", justify="right")
-    for index, worker in enumerate(workers):
-        style = {"running": "green", "done": "blue"}.get(worker.status, "red")
-        worker_table.add_row(str(index), Text(worker.status, style=style), f"{worker.games:,}", f"{worker.positions:,}", f"{worker.last_game_ms / 1000:.1f}s")
+        phases.add_row(f"{low}-{high}", f"{count:,}", _bar(count / peak if peak else 0.0, 20, "green") + Text(f" {share:.1%}"))
 
     tables = Table.grid(expand=True, padding=(0, 1))
     tables.add_column(ratio=1)
     tables.add_column(ratio=1)
     tables.add_row(Group(results, reasons), phases)
 
-    return Group(Panel(header, title="Meltdown datagen", border_style="cyan"), tables, worker_table)
+    return Group(Panel(header, title="Meltdown datagen", border_style="cyan"), tables, _render_workers(workers))
+
+
+def _render_workers(workers: list[WorkerState]) -> Table:
+    """One row per worker for a few workers, otherwise a summary - a row per worker doesn't fit with many cores."""
+    style = lambda status: {"running": "green", "done": "blue"}.get(status, "red")  # noqa: E731
+
+    if len(workers) <= 8:
+        table = Table(title="Workers")
+        table.add_column("#", justify="right")
+        table.add_column("Status")
+        table.add_column("Games", justify="right")
+        table.add_column("Positions", justify="right")
+        table.add_column("Last game", justify="right")
+        for index, worker in enumerate(workers):
+            table.add_row(str(index), Text(worker.status, style=style(worker.status)), f"{worker.games:,}", f"{worker.positions:,}", f"{worker.last_game_ms / 1000:.1f}s")
+        return table
+
+    statuses = Counter(worker.status for worker in workers)
+    games = [worker.games for worker in workers]
+    last_games = [worker.last_game_ms for worker in workers if worker.games > 0]
+
+    table = Table(title=f"Workers ({len(workers)})")
+    table.add_column("Status")
+    table.add_column("Games per worker (min / avg / max)", justify="right")
+    table.add_column("Last game (avg)", justify="right")
+    table.add_row(
+        Text(" · ".join(f"{count} {status}" for status, count in statuses.most_common())),
+        f"{min(games):,} / {sum(games) / len(games):,.1f} / {max(games):,}",
+        f"{sum(last_games) / len(last_games) / 1000:.1f}s" if last_games else "-",
+    )
+    return table
 
 
 def _read_worker(index: int, process: subprocess.Popen, events: queue.Queue) -> None:
@@ -212,9 +236,31 @@ def _read_worker(index: int, process: subprocess.Popen, events: queue.Queue) -> 
     events.put((index, None))
 
 
+def check_engine(engine: Path) -> str | None:
+    """Checks that the engine supports datagen - an engine without it starts the UCI loop and waits forever."""
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            result = subprocess.run(
+                [str(engine), "datagen", "games=0", f"output={Path(directory) / 'check.book'}"],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"could not run the engine {engine}: {error}"
+
+    if result.returncode != 0 or result.stdout.strip():
+        return (f"{engine} doesn't support datagen - it's probably built from another branch. "
+                "Rebuild it with ./scripts/build.sh --release (or pass --engine)")
+    return None
+
+
 def run(config: RunConfig, console: Console) -> int:
     if not config.engine.exists():
         console.print(f"[red]engine not found: {config.engine}[/red] - build it first (eg. ./scripts/build.sh)")
+        return 1
+
+    problem = check_engine(config.engine)
+    if problem:
+        console.print(f"[red]{problem}[/red]")
         return 1
 
     config.output.mkdir(parents=True, exist_ok=True)
@@ -229,7 +275,7 @@ def run(config: RunConfig, console: Console) -> int:
     for index in range(config.workers):
         log = (config.output / f"worker_{index:02d}.log").open("w")
         stderr_logs.append(log)
-        process = subprocess.Popen(config.worker_command(index), stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
+        process = subprocess.Popen(config.worker_command(index), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
         processes.append(process)
         workers[index].status = "running"
         threading.Thread(target=_read_worker, args=(index, process, events), daemon=True).start()
