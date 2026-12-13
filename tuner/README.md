@@ -155,6 +155,16 @@ This is a meltune group (`kingSafety`): the safety inputs are traced for each ki
 
 NOTE: the gradient of `danger^2` is zero when there's no danger, so with `--init zero` meltune starts the group inputs from their current values in `tuned_terms.h` instead of 0.
 
+## Complexity
+
+The `complexity` terms are summed (eg values only) and adjust the eg score towards or away from a draw:
+
+```
+eg += sign(eg) * max(complexity, -|eg|)
+```
+
+The adjustment can at most bring the eg score to 0. This is meltune's complexity (`layout.complexity.eg`, no upper limit): the complexity inputs are traced separately (`s_complexityTrace`) and meltune computes the gradient through the clamp. The complexity terms start from 0 like the linear terms.
+
 ## Defaults
 
 The defaults match the previous tuner: Adam (without bias correction) with mini-batches of 16384 positions for 100 epochs, the learning rate multiplied by 0.3 every 25 epochs, MSE loss and 10% of the positions kept for validation. See [meltune](https://github.com/hansbinderup/meltune) for what the dashboard and the final report show, and for the other optimizers, schedules and losses.

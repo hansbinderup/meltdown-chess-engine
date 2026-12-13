@@ -60,6 +60,10 @@ using WeightTable = std::array<TermScore, T>;
     TERM(safetyUnsafeChecks, 5)         \
     TERM(safetyNoQueen, 1)              \
     TERM(safetyOffset, 1)               \
+    TERM(complexityPawns, 1)            \
+    TERM(complexityPawnFlanks, 1)       \
+    TERM(complexityPawnEndgame, 1)      \
+    TERM(complexityOffset, 1)           \
     TERM(psqtPawns, 64)                 \
     TERM(psqtKnights, 64)               \
     TERM(psqtBishops, 64)               \
@@ -71,7 +75,8 @@ using WeightTable = std::array<TermScore, T>;
     WeightTable<size> name;
 
 /* NOTE: terms prefixed with 'safety' are not added to the score directly
- * they are summed to a king danger score which is then applied non-linearly (see getKingSafetyScore) */
+ * they are summed to a king danger score which is then applied non-linearly (see getKingSafetyScore)
+ * terms prefixed with 'complexity' are summed to an eg adjustment (see getComplexityScore) - only their eg values are used */
 struct Terms {
     TERM_LIST(WEIGHT)
 };
