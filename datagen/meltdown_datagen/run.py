@@ -36,6 +36,8 @@ class RunConfig:
     seed: int
     hash_mb: int
     syzygy: str | None
+    frc_percent: int = 0
+    dfrc_percent: int = 0
 
     def worker_command(self, worker: int) -> list[str]:
         command = [
@@ -48,6 +50,8 @@ class RunConfig:
             f"maxnodes={self.max_nodes}",
             f"positions={self.positions_per_game}",
             f"hash={self.hash_mb}",
+            f"frc={self.frc_percent}",
+            f"dfrc={self.dfrc_percent}",
         ]
         if self.syzygy:
             command.append(f"syzygy={self.syzygy}")
@@ -73,6 +77,7 @@ class RunStats:
     results: Counter = field(default_factory=Counter)
     reasons: Counter = field(default_factory=Counter)
     phases: Counter = field(default_factory=Counter)
+    starts: Counter = field(default_factory=Counter)
     recent: deque = field(default_factory=lambda: deque(maxlen=2000))  # (time, positions) for the current rate
 
     def add_game(self, game: dict) -> None:
@@ -83,6 +88,7 @@ class RunStats:
         self.discarded_openings += game["discarded_openings"]
         self.results[f"{game['result']:.1f}"] += 1
         self.reasons[game["reason"]] += 1
+        self.starts[game.get("start", "Standard")] += 1
         for phase, count in enumerate(game["phases"]):
             self.phases[phase] += count
         self.recent.append((time.monotonic(), game["kept"]))
@@ -110,6 +116,7 @@ class RunStats:
             "discarded_openings": self.discarded_openings,
             "results": dict(self.results),
             "reasons": dict(self.reasons),
+            "starts": dict(self.starts),
             "phases": {str(k): v for k, v in sorted(self.phases.items())},
         }
 
@@ -140,6 +147,9 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     header.add_row("Rate", f"{rate:,.1f} positions/s · {stats.games / max(stats.elapsed, 1):,.2f} games/s")
     header.add_row("Games", f"{stats.games:,} · avg {stats.plies / max(stats.games, 1):.0f} plies · {stats.discarded_openings:,} openings discarded")
     header.add_row("Nodes", f"{config.min_nodes:,}-{config.max_nodes:,} per move · {config.positions_per_game} positions per game")
+    if config.frc_percent > 0:
+        starts = " · ".join(f"{name} {stats.starts[key] / max(stats.games, 1):.0%}" for key, name in (("Standard", "standard"), ("Chess960", "frc"), ("DoubleChess960", "dfrc")))
+        header.add_row("Starts", starts)
     header.add_row("Output", str(config.output))
     if stopping:
         header.add_row("Status", Text("stopping workers...", style="bold yellow"))

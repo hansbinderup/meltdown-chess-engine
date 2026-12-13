@@ -24,6 +24,13 @@ def _positive(value: str) -> int:
     return number
 
 
+def _percent(value: str) -> int:
+    number = int(value)
+    if not 0 <= number <= 100:
+        raise argparse.ArgumentTypeError("must be between 0 and 100")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="meltdown-datagen", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -37,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--min-nodes", type=_positive, default=3000, help="min soft node limit per move (default: 3000)")
     run_parser.add_argument("--max-nodes", type=_positive, default=10000, help="max soft node limit per move (default: 10000)")
     run_parser.add_argument("--positions-per-game", type=_positive, default=10, help="max positions kept per game (default: 10)")
+    run_parser.add_argument("--frc", type=_percent, default=0, help="percent of games starting from a random Chess960 position (default: 0)")
+    run_parser.add_argument("--dfrc", type=_percent, default=0, help="percent of the Chess960 games where black gets another setup than white (default: 0)")
     run_parser.add_argument("--seed", type=int, default=None, help="base seed - worker i uses seed + i (default: time based)")
     run_parser.add_argument("--hash", type=_positive, default=16, help="hash size in MB per worker (default: 16)")
     run_parser.add_argument("--syzygy", help="syzygy table path for exact endgame results")
@@ -75,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
             min_nodes=min_nodes,
             max_nodes=max_nodes,
             positions_per_game=args.positions_per_game,
+            frc_percent=args.frc,
+            dfrc_percent=args.dfrc,
             seed=seed,
             hash_mb=args.hash,
             syzygy=args.syzygy,

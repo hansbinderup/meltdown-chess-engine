@@ -5,7 +5,9 @@
 #include "evaluation/evaluator.h"
 #include "evaluation/static_evaluation.h"
 #include "interface/outputs.h"
+#include "parsing/chess960.h"
 #include "parsing/fen_parser.h"
+#include "parsing/fen_writer.h"
 #include "parsing/piece_parsing.h"
 #include "syzygy/syzygy.h"
 
@@ -26,6 +28,7 @@ namespace tools {
 /* generates training data for the tuner by playing self-play games
  *
  * each game starts with a few random moves and is played with a fixed amount of nodes per move
+ * a share of the games can start from Chess960 (FRC) or double Chess960 (DFRC) positions for more varied data
  * quiet positions are recorded and labelled with the result of the game - a sample of them is
  * written to the output file in the tuner's format: "<fen> [<result>] <score>"
  *   result: 1.0 (white won), 0.5 (draw) or 0.0 (black won)
@@ -46,6 +49,12 @@ struct DatagenConfig {
     /* amount of random moves played from the start position */
     uint8_t minRandomPlies { 6 };
     uint8_t maxRandomPlies { 10 };
+
+    /* share of games (percent) that start from a random Chess960 position instead of the standard one */
+    uint8_t frcPercent { 0 };
+
+    /* share of the Chess960 games (percent) where black gets another setup than white (double Chess960) */
+    uint8_t dfrcPercent { 0 };
 
     /* max amount of recorded positions for each game */
     uint16_t positionsPerGame { 10 };
@@ -110,6 +119,10 @@ struct DatagenConfig {
             maxRandomPlies = *number;
         } else if (key == "positions") {
             positionsPerGame = *number;
+        } else if (key == "frc" && *number <= 100) {
+            frcPercent = *number;
+        } else if (key == "dfrc" && *number <= 100) {
+            dfrcPercent = *number;
         } else if (key == "hash") {
             hashMb = *number;
         } else {
@@ -119,68 +132,6 @@ struct DatagenConfig {
         return std::nullopt;
     }
 };
-
-/* writes the position as a FEN string */
-inline std::string toFen(const BitBoard& board)
-{
-    std::string fen;
-
-    for (int row = 7; row >= 0; row--) {
-        int empty = 0;
-        for (int column = 0; column < 8; column++) {
-            const uint64_t square = 1ULL << (row * 8 + column);
-
-            std::optional<Piece> piece;
-            for (const auto p : magic_enum::enum_values<Piece>()) {
-                if (board.pieces[p] & square) {
-                    piece = p;
-                    break;
-                }
-            }
-
-            if (piece.has_value()) {
-                if (empty > 0) {
-                    fen += static_cast<char>('0' + empty);
-                    empty = 0;
-                }
-                fen += parsing::pieceToChar(*piece);
-            } else {
-                empty++;
-            }
-        }
-
-        if (empty > 0) {
-            fen += static_cast<char>('0' + empty);
-        }
-
-        if (row > 0) {
-            fen += '/';
-        }
-    }
-
-    fen += board.player == PlayerWhite ? " w " : " b ";
-
-    std::string castling;
-    if (board.castlingRights & CastleWhiteKingSide)
-        castling += 'K';
-    if (board.castlingRights & CastleWhiteQueenSide)
-        castling += 'Q';
-    if (board.castlingRights & CastleBlackKingSide)
-        castling += 'k';
-    if (board.castlingRights & CastleBlackQueenSide)
-        castling += 'q';
-    fen += castling.empty() ? "-" : castling;
-
-    if (board.enPessant.has_value()) {
-        const uint8_t pos = *board.enPessant;
-        fen += fmt::format(" {}{}", static_cast<char>('a' + pos % 8), static_cast<char>('1' + pos / 8));
-    } else {
-        fen += " -";
-    }
-
-    fen += fmt::format(" {} {}", board.halfMoves, board.fullMoves);
-    return fen;
-}
 
 inline std::vector<movegen::Move> getLegalMoves(const BitBoard& board)
 {
@@ -209,6 +160,12 @@ public:
         AdjudicatedWin,
         AdjudicatedDraw,
         MaxPlies,
+    };
+
+    enum class Start {
+        Standard,
+        Chess960,
+        DoubleChess960,
     };
 
     static int run(const DatagenConfig& config)
@@ -264,6 +221,8 @@ private:
                 discardedOpenings++;
             }
 
+            /* NOTE: the castling setup of the opening is kept until the next opening is parsed */
+
             m_records.clear();
             const auto gameResult = playGame(*opening, nodes);
 
@@ -280,19 +239,43 @@ private:
             output.flush();
 
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
-            fmt::println(R"({{"game": {}, "result": {:.1f}, "reason": "{}", "plies": {}, "recorded": {}, "kept": {}, "nodes": {}, "discarded_openings": {}, "ms": {}, "phases": [{}]}})",
+            fmt::println(R"({{"game": {}, "result": {:.1f}, "reason": "{}", "plies": {}, "recorded": {}, "kept": {}, "nodes": {}, "discarded_openings": {}, "start": "{}", "ms": {}, "phases": [{}]}})",
                 game + 1, gameResult.result, magic_enum::enum_name(gameResult.reason), gameResult.plies, m_records.size(), kept,
-                nodes, discardedOpenings, elapsed.count(), fmt::join(phases, ", "));
+                nodes, discardedOpenings, magic_enum::enum_name(m_start), elapsed.count(), fmt::join(phases, ", "));
             fflush(stdout);
         }
 
         return 0;
     }
 
+    /* picks the start position of the game - parsing it also sets the castling setup for Chess960 */
+    BitBoard pickStartPosition()
+    {
+        std::uniform_int_distribution<int> percent(0, 99);
+        m_start = Start::Standard;
+
+        /* NOTE: no random numbers are drawn without Chess960, so runs with frc=0 are unchanged */
+        if (m_config.frcPercent == 0 || percent(m_rng) >= m_config.frcPercent) {
+            return parsing::FenParser::parse(s_startPosFen).value();
+        }
+
+        std::uniform_int_distribution<uint16_t> index(0, parsing::s_chess960Positions - 1);
+        const uint16_t white = index(m_rng);
+        uint16_t black = white;
+
+        m_start = Start::Chess960;
+        if (m_config.dfrcPercent > 0 && percent(m_rng) < m_config.dfrcPercent) {
+            black = index(m_rng);
+            m_start = Start::DoubleChess960;
+        }
+
+        return parsing::FenParser::parse(parsing::chess960StartFen(white, black)).value();
+    }
+
     /* plays random moves from the start position - fails if the game ends or the position is unbalanced */
     std::optional<BitBoard> playOpening()
     {
-        BitBoard board = parsing::FenParser::parse(s_startPosFen).value();
+        BitBoard board = pickStartPosition();
 
         const auto plies = std::uniform_int_distribution<int>(m_config.minRandomPlies, m_config.maxRandomPlies)(m_rng);
         for (int ply = 0; ply < plies; ply++) {
@@ -397,7 +380,7 @@ private:
             /* quiet positions only - the static evaluation can't judge tactics */
             const bool isQuiet = !inCheck && !move.isCapture() && !move.isPromotionMove();
             if (isQuiet && std::abs(whiteScore) < m_config.maxRecordScore) {
-                m_records.emplace_back(toFen(board), whiteScore, evaluation::computeGamePhase(board));
+                m_records.emplace_back(parsing::toFen(board), whiteScore, evaluation::computeGamePhase(board));
             }
 
             winCount = std::abs(score) >= m_config.winScore ? winCount + 1 : 0;
@@ -422,6 +405,7 @@ private:
     const DatagenConfig& m_config;
     std::mt19937_64 m_rng;
     evaluation::Evaluator m_evaluator {};
+    Start m_start { Start::Standard };
 
     std::vector<uint64_t> m_hashes {};
     std::vector<Record> m_records {};

@@ -21,7 +21,7 @@ TEST_CASE("Datagen: FEN round trip", "[datagen]")
     for (const auto fen : fens) {
         const auto board = parsing::FenParser::parse(fen);
         REQUIRE(board.has_value());
-        REQUIRE(tools::toFen(*board) == fen);
+        REQUIRE(parsing::toFen(*board) == fen);
     }
 }
 
@@ -38,21 +38,31 @@ TEST_CASE("Datagen: Config parsing", "[datagen]")
     REQUIRE(config.maxNodes == 2000);
     REQUIRE(config.output == "out.book");
 
+    REQUIRE_FALSE(config.parse("frc=25").has_value());
+    REQUIRE_FALSE(config.parse("dfrc=50").has_value());
+    REQUIRE(config.frcPercent == 25);
+    REQUIRE(config.dfrcPercent == 50);
+    REQUIRE(config.parse("frc=101").has_value());
+
     REQUIRE(config.parse("games").has_value());
     REQUIRE(config.parse("games=abc").has_value());
     REQUIRE(config.parse("unknown=1").has_value());
 }
 
-TEST_CASE("Datagen: Generate a game", "[datagen]")
+namespace {
+
+void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent)
 {
     const std::string output = "test_datagen_output.book";
     std::remove(output.c_str());
 
     tools::DatagenConfig config;
     config.output = output;
-    config.games = 1;
+    config.games = games;
     config.minNodes = config.maxNodes = 500;
     config.hashMb = 1;
+    config.frcPercent = frcPercent;
+    config.dfrcPercent = dfrcPercent;
 
     REQUIRE(tools::Datagen::run(config) == 0);
 
@@ -69,7 +79,23 @@ TEST_CASE("Datagen: Generate a game", "[datagen]")
     }
 
     REQUIRE(lines > 0);
-    REQUIRE(lines <= config.positionsPerGame);
+    REQUIRE(lines <= config.positionsPerGame * games);
 
     std::remove(output.c_str());
+
+    /* restore the standard castling setup for other tests */
+    REQUIRE(parsing::FenParser::parse(s_startPosFen).has_value());
+}
+
+}
+
+TEST_CASE("Datagen: Generate a game", "[datagen]")
+{
+    generateGames(1, 0, 0);
+}
+
+TEST_CASE("Datagen: Generate Chess960 games", "[datagen]")
+{
+    /* every game starts from a Chess960 position, half of them with different setups for white and black */
+    generateGames(2, 100, 50);
 }

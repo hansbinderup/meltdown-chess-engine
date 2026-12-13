@@ -34,6 +34,8 @@ Useful `run` options:
 --min-nodes/--max-nodes  soft node limit per move - picked randomly per game (default: 3000-10000)
 --nodes                  fixed node limit per move
 --positions-per-game     max positions kept per game (default: 10)
+--frc                    percent of games starting from a random Chess960 position (default: 0)
+--dfrc                   percent of those where black gets another setup than white (default: 0)
 --syzygy                 syzygy path - endgames are ended with the exact tablebase result
 --seed                   base seed - worker i uses seed + i (runs are reproducible)
 ```
@@ -44,7 +46,7 @@ Each run is written to its own directory with the worker files (`worker_XX.book`
 
 For each game the engine:
 
-1. Plays 6-10 random moves from the start position. The opening is discarded if the position is too unbalanced.
+1. Plays 6-10 random moves from the start position - the standard one, or with `--frc` a random Chess960 position (optionally a different one for black with `--dfrc`). The opening is discarded if the position is too unbalanced.
 2. Plays the game with a soft node limit per move.
 3. Records the quiet positions: not in check, the best move is not a capture or promotion, and the game is not already decided.
 4. Ends the game by checkmate, stalemate, repetition, the fifty move rule, insufficient material, syzygy or adjudication (decisive or drawn scores for several moves).
@@ -56,6 +58,8 @@ The output uses the tuner's format with the search score (white's view, engine u
 <fen> [<result>] <score>
 ```
 
+FENs use X-FEN castling rights: `KQkq` for standard chess and for the outermost Chess960 rooks, file letters for inner rooks (the FEN parser reads both).
+
 ## Is the data any good?
 
 The dashboard and `stats` show the distributions that most often reveal biased data:
@@ -63,6 +67,6 @@ The dashboard and `stats` show the distributions that most often reveal biased d
 * **Results**: a high draw rate usually means too few nodes or too much draw adjudication.
 * **Game phase**: compare with the reference - long games produce many endgame positions.
 * **Side to move** should be close to 50%.
-* **Duplicates**: a high rate means the openings are not random enough.
+* **Duplicates**: a high rate means the openings are not random enough. Chess960 starts (`--frc`) help here.
 
 The real test is a tuning run on the data followed by an SPRT against the terms tuned on lichess-big3-resolved.
