@@ -10,14 +10,26 @@
 #include "meltune/engine.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace tuner {
+
+/* index of the king safety group in the layout (the first group) */
+constexpr uint16_t s_kingSafetyGroup { 0 };
 
 /* the terms of the evaluation with the values the engine currently uses (tuned_terms.h) */
 inline meltune::Layout createLayout()
 {
     auto layout = meltune::Layout::fromInfos(evaluation::s_termInfos);
+
+    /* king safety: the danger of each king is summed from the safety terms and applied non-linearly
+     * mirrors getKingSafetyScore: mg -clamp(danger, 0, max)^2 / 720, eg -max(danger, 0) / 20 */
+    layout.addGroup({
+        .name = "kingSafety",
+        .mg = { .scale = -1.0, .power = 2, .divisor = 720.0, .low = 0.0, .high = static_cast<double>(evaluation::s_maxKingDanger) },
+        .eg = { .scale = -1.0, .power = 1, .divisor = 20.0, .low = 0.0 },
+    });
 
     const auto* terms = reinterpret_cast<const evaluation::TermScore*>(&evaluation::s_terms);
     for (size_t i = 0; i < evaluation::s_termCount; i++) {
@@ -51,15 +63,22 @@ inline bool tracePosition(const meltune::BookLine& line, meltune::PositionSink& 
 
     /* trace should always be reset between each evaluation */
     evaluation::s_trace = {};
+    evaluation::s_safetyTrace = {};
     const Score score = staticEval.get(*board);
 
     /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
     const auto [mgFactor, egFactor] = computeFactors(*board, staticEval.getLastScaleFactor());
 
+    /* one king safety instance per king - the trace is from the perspective of the king in danger */
+    const std::array<meltune::GroupTrace, 2> safety {
+        meltune::GroupTrace { .group = s_kingSafetyGroup, .sign = 1, .trace = meltune::flatTrace(evaluation::s_safetyTrace[PlayerWhite]) },
+        meltune::GroupTrace { .group = s_kingSafetyGroup, .sign = -1, .trace = meltune::flatTrace(evaluation::s_safetyTrace[PlayerBlack]) },
+    };
+
     sink.add({ .mgFactor = mgFactor,
                  .egFactor = egFactor,
                  .staticEval = static_cast<float>(board->player == PlayerWhite ? score : -score) },
-        meltune::flatTrace(evaluation::s_trace));
+        meltune::flatTrace(evaluation::s_trace), safety);
 
     return true;
 }

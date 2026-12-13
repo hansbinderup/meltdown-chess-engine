@@ -41,7 +41,6 @@ using WeightTable = std::array<TermScore, T>;
     TERM(queenMobilityScore, 28)        \
     TERM(queenDiscoveredAttackScore, 1) \
     TERM(kingVirtualMobilityScore, 28)  \
-    TERM(kingZone, 15)                  \
     TERM(kingAttackPawn, 1)             \
     TERM(bishopPairScore, 1)            \
     TERM(pawnAttacks, 5)                \
@@ -49,14 +48,18 @@ using WeightTable = std::array<TermScore, T>;
     TERM(bishopAttacks, 5)              \
     TERM(rookAttacks, 5)                \
     TERM(queenAttacks, 5)               \
-    TERM(safeChecks, 5)                 \
-    TERM(unsafeChecks, 5)               \
     TERM(pawnPushThreats, 6)            \
     TERM(hangingPieces, 5)              \
-    TERM(kingZoneAttacks, 5)            \
     TERM(backwardPawnPenalty, 2)        \
     TERM(rookBehindPassedPawn, 2)       \
     TERM(blockedPassedPawn, 8)          \
+    TERM(safetyAttackers, 5)            \
+    TERM(safetyAttacks, 1)              \
+    TERM(safetyWeakSquares, 1)          \
+    TERM(safetySafeChecks, 5)           \
+    TERM(safetyUnsafeChecks, 5)         \
+    TERM(safetyNoQueen, 1)              \
+    TERM(safetyOffset, 1)               \
     TERM(psqtPawns, 64)                 \
     TERM(psqtKnights, 64)               \
     TERM(psqtBishops, 64)               \
@@ -67,6 +70,8 @@ using WeightTable = std::array<TermScore, T>;
 #define WEIGHT(name, size) \
     WeightTable<size> name;
 
+/* NOTE: terms prefixed with 'safety' are not added to the score directly
+ * they are summed to a king danger score which is then applied non-linearly (see getKingSafetyScore) */
 struct Terms {
     TERM_LIST(WEIGHT)
 };
