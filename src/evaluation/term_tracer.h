@@ -25,4 +25,7 @@ MELTUNE_TRACE(inline thread_local TermTracer s_trace {};)
  * each trace is from the perspective of the player whose king is in danger */
 MELTUNE_TRACE(inline thread_local std::array<TermTracer, 2> s_safetyTrace {};)
 
+/* complexity depends on the full eg score, so it is traced separately */
+MELTUNE_TRACE(inline thread_local TermTracer s_complexityTrace {};)
+
 }

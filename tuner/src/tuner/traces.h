@@ -36,6 +36,9 @@ inline meltune::Layout createLayout()
         layout.setCurrent(i, terms[i].mg(), terms[i].eg());
     }
 
+    /* complexity: eg += sign(eg) * max(complexity, -|eg|) - mirrors applyComplexity (eg only, no upper limit) */
+    layout.complexity.eg = { .enabled = true };
+
     return layout;
 }
 
@@ -64,6 +67,7 @@ inline bool tracePosition(const meltune::BookLine& line, meltune::PositionSink& 
     /* trace should always be reset between each evaluation */
     evaluation::s_trace = {};
     evaluation::s_safetyTrace = {};
+    evaluation::s_complexityTrace = {};
     const Score score = staticEval.get(*board);
 
     /* NOTE: the scale factor is computed with the current terms as the strong side depends on the eval */
@@ -78,7 +82,7 @@ inline bool tracePosition(const meltune::BookLine& line, meltune::PositionSink& 
     sink.add({ .mgFactor = mgFactor,
                  .egFactor = egFactor,
                  .staticEval = static_cast<float>(board->player == PlayerWhite ? score : -score) },
-        meltune::flatTrace(evaluation::s_trace), safety);
+        meltune::flatTrace(evaluation::s_trace), safety, meltune::flatTrace(evaluation::s_complexityTrace));
 
     return true;
 }
