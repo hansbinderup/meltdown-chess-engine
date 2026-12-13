@@ -14,12 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from rich.console import Console, Group
+from rich.constrain import Constrain
 from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from meltdown_datagen.book import MAX_PHASE
+
+# max width of the dashboard
+MAX_WIDTH = 140
 
 # a worker plays this many games unless the run is stopped earlier
 GAMES_PER_WORKER = 10_000_000
@@ -134,7 +138,7 @@ def _bar(fraction: float, width: int = 30, style: str = "cyan") -> Text:
     return Text("█" * filled, style=style) + Text("░" * (width - filled), style="grey30")
 
 
-def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopping: bool) -> Group:
+def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopping: bool) -> Constrain:
     rate = stats.rate()
     remaining = max(config.target_positions - stats.positions, 0)
     eta = _format_duration(remaining / rate) if rate > 0 else "-"
@@ -189,7 +193,9 @@ def render(config: RunConfig, stats: RunStats, workers: list[WorkerState], stopp
     tables.add_column(ratio=1)
     tables.add_row(Group(results, reasons), phases)
 
-    return Group(Panel(header, title="Meltdown datagen", border_style="cyan"), tables, _render_workers(workers))
+    # the dashboard gets hard to read when stretched across a wide terminal - capped when rendered, so it
+    # still follows the terminal when it's resized
+    return Constrain(Group(Panel(header, title="Meltdown datagen", border_style="cyan"), tables, _render_workers(workers)), MAX_WIDTH)
 
 
 def _render_workers(workers: list[WorkerState]) -> Table:
@@ -295,7 +301,8 @@ def run(config: RunConfig, console: Console) -> int:
     previous_handler = signal.signal(signal.SIGINT, on_interrupt)
 
     try:
-        with Live(render(config, stats, workers, stopping), console=console, refresh_per_second=2, transient=False) as live:
+        # alternate screen: redraws cleanly when the terminal is resized - the final dashboard is printed after
+        with Live(render(config, stats, workers, stopping), console=console, refresh_per_second=2, screen=True) as live:
             running = config.workers
             last_render = 0.0
             while running > 0:
@@ -322,6 +329,8 @@ def run(config: RunConfig, console: Console) -> int:
                     last_render = time.monotonic()
 
             live.update(render(config, stats, workers, stopping))
+
+        console.print(render(config, stats, workers, stopping))
     finally:
         signal.signal(signal.SIGINT, previous_handler)
         stop_workers()
