@@ -31,6 +31,26 @@ checkout is never touched. Leave out the ref to reuse the previously built engin
 The results are written to the `outputs` directory. Each opening is played twice (once from each
 side) and the result is reported with pentanomial statistics.
 
+### Dashboard
+
+`meltdown-sprt` shows a running (or finished) match as a live terminal dashboard: Elo, LLR between the
+bounds, W/D/L, pentanomial pairs, game endings and graphs of the LLR and Elo over the games.
+
+```
+./tests/fastchess/run-sprt.sh --dashboard main     # run the match in the dashboard
+
+meltdown-sprt                                      # follow the newest results file (eg. in another terminal)
+meltdown-sprt tests/fastchess/outputs/results_<time>.txt
+meltdown-sprt --once <file>                        # print the current state and exit
+```
+
+With the nix dev shell (`nix develop`) `meltdown-sprt` is already on the PATH. Without nix:
+`pip install -e tests/fastchess/dashboard` (requires python 3.10+ and installs rich).
+
+The stats are taken from fastchess' reports, which are printed every 10 game pairs. Following a file
+can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` stops the match
+as usual - note that fastchess doesn't print final results when interrupted, so the last report is shown.
+
 ### Guidelines
 
 * `concurrency`: number of *physical* cores - leave one free if the machine is used meanwhile.
