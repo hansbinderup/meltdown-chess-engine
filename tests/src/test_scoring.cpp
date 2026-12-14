@@ -103,6 +103,8 @@ TEST_CASE("Scoring", "[scoring]")
                 "r1b2rk1/pp1n1ppp/2pBp3/q7/2BP4/2N2Q2/PPP2PPP/R3K2R w KQ - 2 11",
                 "2kr3r/ppp2ppp/2n5/2b1p3/4P1nq/2NP1N2/PPP1BPPP/R1BQ1RK1 w - - 0 10",
                 "rnb1k2r/pppp1ppp/5n2/2b1p3/2B1P2q/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5",
+                "1k5r/pp3p1p/2p3p1/6P1/7P/8/PPP5/1K1R4 b - - 0 25",
+                "6k1/5p1p/6pP/8/8/8/PP3PP1/K7 w - - 0 40",
             });
 
             for (const auto fen : fens) {
