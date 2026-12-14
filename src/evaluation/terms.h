@@ -24,11 +24,9 @@ using WeightTable = std::array<TermScore, T>;
     TERM(pawnShieldBonus, 3)            \
     TERM(pawnStormScore, 3)             \
     TERM(pawnPhalanxScore, 1)           \
-    TERM(rookOpenFileBonus, 1)          \
-    TERM(rookSemiOpenFileBonus, 1)      \
+    TERM(rookFileBonus, 2)              \
     TERM(rook7thRankBonus, 1)           \
-    TERM(queenOpenFileBonus, 1)         \
-    TERM(queenSemiOpenFileBonus, 1)     \
+    TERM(queenFileBonus, 2)             \
     TERM(knightMobilityScore, 9)        \
     TERM(knightOutpostScore, 4)         \
     TERM(knightShelterBonus, 1)         \
