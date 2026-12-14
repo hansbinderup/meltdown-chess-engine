@@ -134,20 +134,16 @@ constexpr Terms s_terms = {
     .pawnPhalanxScore = {
         TermScore(7, 1),
     },
-    .rookOpenFileBonus = {
-        TermScore(13, 7),
-    },
-    .rookSemiOpenFileBonus = {
+    .rookFileBonus = {
         TermScore(23, 2),
+        TermScore(36, 9),
     },
     .rook7thRankBonus = {
         TermScore(-50, 45),
     },
-    .queenOpenFileBonus = {
-        TermScore(-20, 21),
-    },
-    .queenSemiOpenFileBonus = {
+    .queenFileBonus = {
         TermScore(5, 9),
+        TermScore(-15, 30),
     },
     .knightMobilityScore = {
         TermScore(62, 77),
