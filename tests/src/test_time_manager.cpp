@@ -385,6 +385,9 @@ TEST_CASE("TimeManager: Hard node limit stops the search", "[TimeManager]")
     const auto move = evaluator.getBestMove(*board);
 
     REQUIRE_FALSE(move.isNull());
-    /* the limit is checked for every node of the main searcher */
-    REQUIRE(evaluator.getNodes() <= hardLimit + 1);
+    /* the limit is checked after every searched move of the main searcher, so a node can still finish
+     * the sub searches it started before its next move (eg. null move or singular search) - a few
+     * nodes over the limit is expected, a full iteration over it is not */
+    REQUIRE(evaluator.getNodes() >= hardLimit);
+    REQUIRE(evaluator.getNodes() <= hardLimit + 64);
 }
