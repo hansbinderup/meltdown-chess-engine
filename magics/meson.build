@@ -1,10 +1,5 @@
-project('magics', 'cpp',
-  version : '0.1',
-  default_options : ['warning_level=3', 'cpp_std=c++26'])
-
-inc = include_directories('../')
-
+# magic number generator - not built by default: 'meson compile -C .build magics'
 executable('magics',
            'main.cpp',
-           install : true,
-           include_directories: inc)
+           build_by_default: false,
+           dependencies: [meltdown_dep])
