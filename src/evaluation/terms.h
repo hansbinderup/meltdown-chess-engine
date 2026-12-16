@@ -16,8 +16,8 @@ using WeightTable = std::array<TermScore, T>;
     TERM(passedPawnBonus, 8)            \
     TERM(freePassedPawnBonus, 8)        \
     TERM(protectedPassedPawnBonus, 8)   \
-    TERM(passersOurKingDistance, 8)     \
-    TERM(passersTheirKingDistance, 8)   \
+    TERM(passersOurKingDistance, 64)    \
+    TERM(passersTheirKingDistance, 64)  \
     TERM(passerCandidateDefended, 8)    \
     TERM(passerCandidateUndefended, 8)  \
     TERM(pawnSquareRuleBonus, 1)        \
