@@ -217,6 +217,13 @@ public:
             if (ttProbe.has_value() && !isSingularSearch) {
                 const auto testResult = core::testEntry(*ttProbe, m_ply, depth, alpha, beta);
                 if (testResult.has_value()) {
+                    /* the tt move is still causing a cutoff - reward it as if it was searched */
+                    const auto ttMove = ttProbe->move;
+                    if (testResult.value() >= beta && !ttMove.isNull() && ttMove.isQuietMove()
+                        && board.getAttackerAtSquare(ttMove.fromSquare(), board.player).has_value()) {
+                        updateQuietHistory(board, ttMove, depth, getContinuationEntries(), std::array<movegen::Move, 0> {}, 0);
+                    }
+
                     return testResult.value();
                 }
             }
