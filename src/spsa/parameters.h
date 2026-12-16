@@ -54,7 +54,8 @@
     TUNABLE(historyBonusMargin, int32_t, 170, 50, 400, 20)          \
     TUNABLE(historyBonusBase, int32_t, 50, 0, 300, 20)              \
     TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)         \
-    TUNABLE(historyLmrDivisor, int32_t, 8192, 2048, 16384, 512)
+    TUNABLE(historyLmrDivisor, int32_t, 8192, 2048, 16384, 512)     \
+    TUNABLE(lmrDeeperMargin, Score, 40, 10, 100, 5)
 
 /* fixed search limits - depth cutoffs are design choices and are not tuned,
  * as SPSA struggles with small integer ranges */

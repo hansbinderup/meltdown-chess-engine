@@ -486,9 +486,27 @@ public:
                 /* first try zero window search with reduced depth (best case scenario) */
                 score = -zeroWindow(newDepth - reduction, m_stackItr->board, -alpha, true);
 
-                /* above failed high, so attempt a zero window search but with no reductions */
+                /* above failed high, so attempt a zero window search but with no reductions
+                 * search deeper if the move beat the best score by a margin and shallower if it barely did */
                 if (score > alpha && reduction > 0) {
-                    score = -zeroWindow(newDepth, m_stackItr->board, -alpha, !cutNode);
+                    const bool doDeeper = score > bestScore + spsa::lmrDeeperMargin + 2 * newDepth;
+                    const bool doShallower = score < bestScore + newDepth;
+                    const uint8_t researchDepth = static_cast<uint8_t>(newDepth + doDeeper - doShallower);
+
+                    /* NOTE: no need to repeat the reduced search if the re-search is just as shallow */
+                    if (researchDepth > newDepth - reduction) {
+                        score = -zeroWindow(researchDepth, m_stackItr->board, -alpha, !cutNode);
+                    }
+
+                    /* the re-search tells how good the quiet move is as a follow up - update its continuation history */
+                    if (move.isQuietMove()) {
+                        const int32_t bonus = std::min(spsa::historyBonusMargin * newDepth - spsa::historyBonusBase, spsa::historyBonusMax);
+                        for (auto* entry : continuationEntries) {
+                            if (entry != nullptr) {
+                                applyHistoryBonus((*entry)[m_stackItr->piece][move.toPos()], score > alpha ? bonus : -bonus);
+                            }
+                        }
+                    }
                 }
 
                 /* if both reduced and non-reduced zero search failed high then we're forced
