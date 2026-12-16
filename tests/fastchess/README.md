@@ -27,6 +27,7 @@ example config is used.
 This builds the current working tree (including uncommitted changes) as `meltdown-dev` and the
 provided ref as `meltdown-base`. The base is built from a temporary git worktree, so the current
 checkout is never touched. Leave out the ref to reuse the previously built engines.
+In the results the engines are named after the current branch and the ref.
 
 The results are written to the `outputs` directory. Each opening is played twice (once from each
 side) and the result is reported with pentanomial statistics.
@@ -50,6 +51,7 @@ With the nix dev shell (`nix develop`) `meltdown-sprt` is already on the PATH. W
 The stats are taken from fastchess' reports, which are printed every 10 game pairs. Following a file
 can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` stops the match
 as usual - note that fastchess doesn't print final results when interrupted, so the last report is shown.
+When the match is over the result is printed below the dashboard in a few plain lines.
 
 ### Release tests
 

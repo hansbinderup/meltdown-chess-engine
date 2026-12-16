@@ -116,9 +116,9 @@ ENGINE_DIR="$SCRIPT_DIR/release"
 mkdir -p "$ENGINE_DIR"
 NATIVE_TARGET=$("$ROOT/scripts/get-native-target.sh")
 
-# a name fastchess and the file system can use: "hans/foo" -> "hans-foo"
+# a name fastchess can use (no spaces etc.): "hans/foo bar" -> "hans/foo-bar"
 engine_name() {
-    echo "meltdown-$(basename "$1" | sed 's/^meltdown-//; s/[^A-Za-z0-9._+-]/-/g')"
+    echo "$1" | sed 's/[^A-Za-z0-9._\/+-]/-/g'
 }
 
 # builds the git ref $1 to the binary $2
@@ -144,32 +144,41 @@ build_ref() {
     git -C "$ROOT" worktree remove --force "$worktree"
 }
 
-# resolves a version (binary or git ref) to a binary - sets ENGINE_CMD and ENGINE_NAME
+# resolves a version (binary or git ref) to a binary - sets ENGINE_CMD, ENGINE_NAME and ENGINE_INFO
 resolve_engine() {
     local version="$1"
     if [[ -f "$version" && -x "$version" ]]; then
         ENGINE_CMD="$(realpath "$version")"
-        ENGINE_NAME="$(engine_name "$version")"
+        ENGINE_NAME="$(engine_name "$(basename "$version")")"
+        ENGINE_INFO="${ENGINE_CMD#"$ROOT"/}"
         echo "Using binary $ENGINE_CMD"
     elif git -C "$ROOT" rev-parse --verify --quiet "$version^{commit}" > /dev/null; then
+        local commit
+        commit="$(git -C "$ROOT" rev-parse --short "$version^{commit}")"
         ENGINE_NAME="$(engine_name "$version")"
-        ENGINE_CMD="$ENGINE_DIR/$ENGINE_NAME"
-        echo "Building $version ($(git -C "$ROOT" rev-parse --short "$version^{commit}"))..."
+        ENGINE_CMD="$ENGINE_DIR/meltdown-${ENGINE_NAME//\//-}"
+        ENGINE_INFO="$commit"
+        echo "Building $version ($commit)..."
         build_ref "$version" "$ENGINE_CMD"
     else
         echo "Not a binary or a git ref: $version"
         exit 1
     fi
-    "$ENGINE_CMD" bench | tail -n1
+    local bench
+    bench="$("$ENGINE_CMD" bench | tail -n1)"
+    ENGINE_INFO+=" · bench $(echo "$bench" | cut -d' ' -f1)"
+    echo "$bench"
 }
 
 resolve_engine "$NEW"
 NEW_CMD="$ENGINE_CMD"
 NEW_NAME="$ENGINE_NAME"
+NEW_INFO="$ENGINE_INFO"
 
 resolve_engine "$OLD"
 OLD_CMD="$ENGINE_CMD"
 OLD_NAME="$ENGINE_NAME"
+OLD_INFO="$ENGINE_INFO"
 
 # fastchess needs different names - eg. the same ref under two names
 if [[ "$NEW_NAME" == "$OLD_NAME" ]]; then
@@ -220,7 +229,14 @@ output() {
     fi
 }
 
-"$FASTCHESS" \
+# details of the run for the dashboard - written before the fastchess output
+info() {
+    echo "Info New: $NEW_NAME · $NEW_INFO"
+    echo "Info Old: $OLD_NAME · $OLD_INFO"
+    echo "Info Run: $GAMES games · concurrency $CONCURRENCY · book $(basename "$BOOK")"
+}
+
+{ info; "$FASTCHESS" \
     -engine cmd="$NEW_CMD" name="$NEW_NAME" \
     -engine cmd="$OLD_CMD" name="$OLD_NAME" \
     -each proto=uci tc="$TIME_CONTROL" option.Hash="$HASH" option.Threads="$THREADS" \
@@ -230,7 +246,7 @@ output() {
     -resign movecount="$(cfg '.adjudication.resign_move_count')" score="$(cfg '.adjudication.resign_score')" \
     -draw movenumber="$(cfg '.adjudication.draw_move_number')" movecount="$(cfg '.adjudication.draw_move_count')" score="$(cfg '.adjudication.draw_score')" \
     -ratinginterval 10 \
-    -pgnout file="$PGN_OUTPUT" \
+    -pgnout file="$PGN_OUTPUT"; } \
     | output
 
 echo "Match finished!"

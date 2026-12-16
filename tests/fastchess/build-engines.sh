@@ -35,6 +35,14 @@ build_engine() {
     "$output" bench | tail -n1
 }
 
+# describes the build in $1.ref for the match: the name (branch or ref) and the commit
+describe_engine() {
+    local output="$1"
+    local name="$2"
+    local commit="$3"
+    printf '%s\n%s\n' "$name" "$commit" > "$output.ref"
+}
+
 cleanup() {
     git -C "$ROOT" worktree remove --force "$BASE_WORKTREE" 2>/dev/null || true
 }
@@ -45,9 +53,15 @@ echo "Building base [$BASE_REF]"
 cleanup
 git -C "$ROOT" worktree add --detach "$BASE_WORKTREE" "$BASE_REF"
 build_engine "$BASE_WORKTREE" "$SCRIPT_DIR/meltdown-base"
+describe_engine "$SCRIPT_DIR/meltdown-base" "${BASE_REF#origin/}" "$(git -C "$ROOT" rev-parse --short "$BASE_REF^{commit}")"
 
 echo "Building dev [working tree]"
 build_engine "$ROOT" "$SCRIPT_DIR/meltdown-dev"
+DEV_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD)"
+if ! git -C "$ROOT" diff --quiet HEAD; then
+    DEV_COMMIT+=" + uncommitted changes"
+fi
+describe_engine "$SCRIPT_DIR/meltdown-dev" "$(git -C "$ROOT" branch --show-current || true)" "$DEV_COMMIT"
 rm -rf "$ROOT/.build-fastchess"
 
 echo "Done"

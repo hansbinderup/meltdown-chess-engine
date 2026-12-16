@@ -52,6 +52,31 @@ if [ "$BASE_REF" ]; then
     "$SCRIPT_DIR/build-engines.sh" "$BASE_REF" > /dev/null
 fi
 
+# the engines are named after the branch / ref they were built from (see build-engines.sh)
+# fastchess names can't have spaces etc. - "hans/foo bar" -> "hans/foo-bar"
+engine_name() {
+    local name=""
+    if [ -f "$SCRIPT_DIR/$1.ref" ]; then
+        name="$(sed -n 1p "$SCRIPT_DIR/$1.ref" | sed 's/[^A-Za-z0-9._\/+-]/-/g')"
+    fi
+    echo "${name:-$1}"
+}
+
+engine_info() {
+    local commit=""
+    if [ -f "$SCRIPT_DIR/$1.ref" ]; then
+        commit="$(sed -n 2p "$SCRIPT_DIR/$1.ref") · "
+    fi
+    echo "${commit}bench $("$SCRIPT_DIR/$1" bench | tail -n1 | cut -d' ' -f1)"
+}
+
+DEV_NAME="$(engine_name meltdown-dev)"
+BASE_NAME="$(engine_name meltdown-base)"
+if [[ "$DEV_NAME" == "$BASE_NAME" ]]; then
+    DEV_NAME="$DEV_NAME-dev"
+    BASE_NAME="$BASE_NAME-base"
+fi
+
 CONFIG_FILE="$SCRIPT_DIR/config.json"
 if [ ! -f "$CONFIG_FILE" ]; then
     CONFIG_FILE="$SCRIPT_DIR/config.json.example"
@@ -110,7 +135,7 @@ if [[ "$SPRT_ENABLED" == "true" ]]; then
         "model=$(cfg '.sprt.model')")
 fi
 
-echo "Running $(basename "$CONFIG_FILE"): meltdown-dev VS meltdown-base - SPRT enabled: $SPRT_ENABLED"
+echo "Running $(basename "$CONFIG_FILE"): $DEV_NAME VS $BASE_NAME - SPRT enabled: $SPRT_ENABLED"
 echo "Rounds: $ROUNDS, Opening book: $OPENING_BOOK, Time control: $TIME_CONTROL, Concurrency: $CONCURRENCY"
 if ! $DASHBOARD; then
     echo "Follow using:"
@@ -132,9 +157,16 @@ output() {
     fi
 }
 
-"$FASTCHESS" \
-    -engine cmd="$SCRIPT_DIR/meltdown-dev" name=meltdown-dev "${DEV_OPTIONS[@]}" \
-    -engine cmd="$SCRIPT_DIR/meltdown-base" name=meltdown-base "${BASE_OPTIONS[@]}" \
+# details of the run for the dashboard - written before the fastchess output
+info() {
+    echo "Info Dev: $DEV_NAME · $(engine_info meltdown-dev)"
+    echo "Info Base: $BASE_NAME · $(engine_info meltdown-base)"
+    echo "Info Run: up to $((ROUNDS * 2)) games · concurrency $CONCURRENCY · book $(basename "$OPENING_BOOK")"
+}
+
+{ info; "$FASTCHESS" \
+    -engine cmd="$SCRIPT_DIR/meltdown-dev" name="$DEV_NAME" "${DEV_OPTIONS[@]}" \
+    -engine cmd="$SCRIPT_DIR/meltdown-base" name="$BASE_NAME" "${BASE_OPTIONS[@]}" \
     -each proto=uci tc="$TIME_CONTROL" "${EACH_OPTIONS[@]}" \
     -rounds "$ROUNDS" -games 2 -repeat -recover \
     -concurrency "$CONCURRENCY" \
@@ -143,7 +175,7 @@ output() {
     -draw movenumber="$(cfg '.adjudication.draw_move_number')" movecount="$(cfg '.adjudication.draw_move_count')" score="$(cfg '.adjudication.draw_score')" \
     "${SPRT_STRING[@]}" \
     -ratinginterval 10 \
-    -pgnout file="$PGN_OUTPUT" \
+    -pgnout file="$PGN_OUTPUT"; } \
     | output
 
 echo "Match finished!"

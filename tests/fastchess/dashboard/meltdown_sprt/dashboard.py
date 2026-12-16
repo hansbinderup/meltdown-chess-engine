@@ -102,6 +102,8 @@ class Dashboard:
         if state.settings:
             match += f"  ({state.settings})"
         grid.add_row("Match", match)
+        for key, value in state.info.items():
+            grid.add_row(key, value)
         if self._fixed_games:
             grid.add_row("SPRT", "off - fixed number of games" + (f" ({state.max_games:,})" if state.max_games else ""))
         else:
@@ -148,6 +150,23 @@ class Dashboard:
             text += f" (~{_duration(remaining / rate * 60)})"
         return text
 
+    def summary(self) -> Text:
+        """The result in plain lines (like OpenBench) - printed below the dashboard when the match is over, so it's
+        easy to read and copy from the terminal."""
+        state, last = self.state, self.state.last
+        lines = [f"{state.dev or '?'} vs {state.base or '?'}" + (f"  ({state.settings})" if state.settings else "")]
+        lines.append(f"Result | {self._status().plain}")
+        if last is not None:
+            lines.append(f"Elo    | {_fmt(last.elo, '{:+.2f}')} ± {_fmt(last.elo_error)} (95%) · nElo {_fmt(last.nelo, '{:+.2f}')} ± {_fmt(last.nelo_error)}")
+            if last.llr is not None:
+                lines.append(f"LLR    | {last.llr:+.2f} ({state.lower:+.2f}, {state.upper:+.2f}) [{_fmt(state.elo0)}, {_fmt(state.elo1)}]")
+            lines.append(f"Games  | N: {last.games:,}  W: {last.wins:,}  L: {last.losses:,}  D: {last.draws:,}  ({last.points_percent:.2f} %)")
+            if last.penta is not None:
+                lines.append(f"Penta  | {list(last.penta)}")
+        else:
+            lines.append("Games  | no results reported")
+        return Text("\n".join(lines), style="bold")
+
     # ---------------------------------------------------------------- tables
 
     def _results(self, last: Report | None) -> Table:
@@ -172,7 +191,7 @@ class Dashboard:
             table.add_row("", llr)
 
         table.add_row("Score", f"{last.points_percent:.2f} %")
-        for label, count, style in (("Wins", last.wins, "green"), ("Draws", last.draws, "yellow"), ("Losses", last.losses, "red")):
+        for label, count, style in (("Wins", last.wins, "green"), ("Losses", last.losses, "red"), ("Draws", last.draws, "yellow")):
             share = count / last.games if last.games else 0.0
             table.add_row(label, _bar(share, 16, style) + Text(f" {count:,} ({share:.1%})"))
         ratios = f"draws {_fmt(last.draw_ratio, '{:.1f}')} %"
@@ -216,12 +235,12 @@ class Dashboard:
         state = self.state
         table = Table(title=f"{state.dev or 'Dev'} by colour", expand=True)
         table.add_column("Colour")
-        table.add_column("W / D / L", justify="right")
+        table.add_column("W / L / D", justify="right")
         table.add_column("Score", justify="right")
         for name, counts in (("White", state.dev_white), ("Black", state.dev_black)):
             games = sum(counts.values())
             score = (counts["W"] + counts["D"] / 2) / games if games else 0.0
-            table.add_row(name, f"{counts['W']:,} / {counts['D']:,} / {counts['L']:,}", f"{score:.1%}" if games else "-")
+            table.add_row(name, f"{counts['W']:,} / {counts['L']:,} / {counts['D']:,}", f"{score:.1%}" if games else "-")
         return table
 
     # ---------------------------------------------------------------- charts
@@ -326,6 +345,7 @@ def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> i
         if not follow or state.finished:
             dashboard.ended = dt.datetime.fromtimestamp(path.stat().st_mtime)
             console.print(dashboard.render(console.width, console.height))
+            console.print(dashboard.summary())
             return 0
 
         interrupted = False
@@ -347,6 +367,7 @@ def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> i
     if state.finished:
         dashboard.ended = dt.datetime.now()
     console.print(dashboard.render(console.width, console.height))
+    console.print(dashboard.summary())
     if interrupted and not state.finished:
         console.print("[grey50]stopped following - the match keeps running[/grey50]")
     return 0
@@ -395,6 +416,7 @@ def follow_stream(stream: IO[str], label: str, console: Console, refresh: float)
     dashboard.stopping = False
     dashboard.ended = dt.datetime.now()
     console.print(dashboard.render(console.width, console.height))
+    console.print(dashboard.summary())
     return 0
 
 
