@@ -254,6 +254,9 @@ public:
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
 
+        /* the tt score is a better estimate than the static evaluation if its bound allows it */
+        const Score eval = refineEvalWithTt(m_stackItr->eval, ttProbe, isChecked);
+
         /* improving heuristics -> have the position improved since our last position? */
         const bool isImproving = !isChecked && m_ply >= 2 && (m_stackItr - 2)->eval < m_stackItr->eval;
 
@@ -267,8 +270,8 @@ public:
                 /* reverse futility pruning: https://www.chessprogramming.org/Reverse_Futility_Pruning
                  * the static evaluation beats beta by a margin - assume that the search would as well */
                 if (depth <= spsa::rfpDepthLimit && !scoreIsMate(beta)
-                    && m_stackItr->eval - spsa::rfpMargin * (depth - isImproving) >= beta) {
-                    return m_stackItr->eval;
+                    && eval - spsa::rfpMargin * (depth - isImproving) >= beta) {
+                    return eval;
                 }
 
                 /* null move pruning: https://www.chessprogramming.org/Null_Move_Pruning
@@ -276,16 +279,16 @@ public:
                  * NOTE: dangerous to repeat null search on a null search - skip it here */
                 if (!nullSearch && !isRoot
                     && depth >= spsa::nmpDepthLimit
-                    && m_stackItr->eval >= beta
+                    && eval >= beta
                     && !board.hasZugzwangProneMaterial()) {
-                    if (const auto nullMoveScore = nullMovePruning(board, depth, beta, cutNode)) {
+                    if (const auto nullMoveScore = nullMovePruning(board, depth, eval, beta, cutNode)) {
                         return nullMoveScore.value();
                     }
                 }
 
                 /* razoring: https://www.chessprogramming.org/Razoring
                  * the static evaluation is far below alpha - verify with a qsearch if it can be raised */
-                if (depth <= spsa::razorDepthLimit && m_stackItr->eval + spsa::razorMargin * depth < alpha) {
+                if (depth <= spsa::razorDepthLimit && eval + spsa::razorMargin * depth < alpha) {
                     const Score score = quiesence<isPv>(board, alpha, beta);
                     if (score <= alpha) {
                         return score;
@@ -381,7 +384,7 @@ public:
 
                     /* futility pruning: the static evaluation is too far below alpha for
                      * a quiet move to raise it - skip the remaining quiet moves */
-                    if (lmrDepth <= spsa::fpDepthLimit && m_stackItr->eval + margin <= alpha) {
+                    if (lmrDepth <= spsa::fpDepthLimit && eval + margin <= alpha) {
                         picker.setSkipQuiets(true);
                     }
 
@@ -703,13 +706,16 @@ private:
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
 
+        /* the tt score is a better estimate than the static evaluation if its bound allows it */
+        const Score eval = refineEvalWithTt(m_stackItr->eval, ttProbe, isChecked);
+
         /* stand pat */
-        if (m_stackItr->eval >= beta) {
-            return m_stackItr->eval;
+        if (eval >= beta) {
+            return eval;
         }
 
-        if (m_stackItr->eval > alpha) {
-            alpha = m_stackItr->eval;
+        if (eval > alpha) {
+            alpha = eval;
         }
 
         if (ttProbe.has_value()) {
@@ -725,7 +731,7 @@ private:
         /* entries for the TT */
         core::TtFlag ttFlag = core::TtAlpha;
         movegen::Move bestMove = movegen::nullMove();
-        Score bestScore = m_stackItr->eval;
+        Score bestScore = eval;
 
         const auto ttMove = tryFetchTtMove(ttProbe);
 
@@ -770,10 +776,10 @@ private:
      * null move pruning
      * https://www.chessprogramming.org/Null_Move_Pruning
      * */
-    std::optional<Score> nullMovePruning(const BitBoard& board, uint8_t depth, Score beta, bool cutNode)
+    std::optional<Score> nullMovePruning(const BitBoard& board, uint8_t depth, Score eval, Score beta, bool cutNode)
     {
         /* reduce more at higher depths and the more the static evaluation beats beta */
-        const Score evalReduction = std::min<Score>(3, (m_stackItr->eval - beta) / spsa::nmpEvalDivisor);
+        const Score evalReduction = std::min<Score>(3, (eval - beta) / spsa::nmpEvalDivisor);
 
         auto nullMoveBoard = board;
 
@@ -855,6 +861,24 @@ private:
         }
 
         return entry->move.isNull() ? std::nullopt : std::make_optional(entry->move);
+    }
+
+    /* use the tt score as the evaluation if its bound says the static evaluation is wrong:
+     * a lower bound above the evaluation or an upper bound below it (or an exact score) */
+    static inline Score refineEvalWithTt(Score staticEval, std::optional<core::TtEntryData> entry, bool isChecked)
+    {
+        if (isChecked || !entry.has_value() || entry->score == s_noScore || scoreIsMate(entry->score)) {
+            return staticEval;
+        }
+
+        const auto flag = entry->info.flag();
+        if (flag == core::TtExact
+            || (flag == core::TtBeta && entry->score > staticEval)
+            || (flag == core::TtAlpha && entry->score < staticEval)) {
+            return entry->score;
+        }
+
+        return staticEval;
     }
 
     /* try to fetch the static evaluation from the TT entry, if any
