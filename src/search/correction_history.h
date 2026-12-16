@@ -68,6 +68,17 @@ public:
         }
     }
 
+    /* correction of the positions following a previous move - indexed by the piece and target square of that move */
+    inline Score getContinuationCorrection(Player player, Piece prevPiece, uint8_t prevTo) const
+    {
+        return (m_continuationTable[player][prevPiece][prevTo] / s_grain) * spsa::continuationCorrectionWeight / s_grain;
+    }
+
+    inline void updateContinuation(Player player, Piece prevPiece, uint8_t prevTo, uint8_t depth, Score score, Score eval)
+    {
+        updateEntry(m_continuationTable[player][prevPiece][prevTo], score, eval, depth);
+    }
+
 private:
     template<Player player>
     Score getEntry(uint64_t hash) const
@@ -75,11 +86,15 @@ private:
         return m_table[player][hash & s_cacheMask] / s_grain;
     }
 
-    /* updates the correction entry using a weighted mix of current and new data */
     template<Player player>
     void updateEntry(uint64_t hash, Score bestScore, Score eval, uint8_t depth)
     {
-        Score& entry = m_table[player][hash & s_cacheMask];
+        updateEntry(m_table[player][hash & s_cacheMask], bestScore, eval, depth);
+    }
+
+    /* updates the correction entry using a weighted mix of current and new data */
+    static void updateEntry(Score& entry, Score bestScore, Score eval, uint8_t depth)
+    {
 
         /* mix previous correction with new data:
          * - compute difference between best score and evaluation
@@ -120,6 +135,9 @@ private:
 
     using CorrectionHistoryEntry = std::array<Score, s_cacheSize>;
     std::array<CorrectionHistoryEntry, magic_enum::enum_count<Player>()> m_table {};
+
+    using ContinuationCorrectionEntry = std::array<std::array<Score, s_amountSquares>, s_amountPieces>;
+    std::array<ContinuationCorrectionEntry, magic_enum::enum_count<Player>()> m_continuationTable {};
 };
 
 }

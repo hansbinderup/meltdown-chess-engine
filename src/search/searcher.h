@@ -249,7 +249,7 @@ public:
             /* evaluation terms are not considering king being attacked */
             m_stackItr->eval = -s_mateValue + m_ply;
         } else {
-            correction = m_searchTables.getCorrectionHistory(board);
+            correction = getCorrection(board);
             /* update current stack with the static evaluation */
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
@@ -581,7 +581,7 @@ public:
             && bestMove.isQuietMove()
             && !(ttFlag == core::TtFlag::TtAlpha && bestScore >= m_stackItr->eval)
             && !(ttFlag == core::TtFlag::TtBeta && bestScore <= m_stackItr->eval)) {
-            m_searchTables.updateCorrectionHistory(board, depth, bestScore, m_stackItr->eval);
+            updateCorrection(board, depth, bestScore, m_stackItr->eval);
         }
 
         /* a singular extension search is not a full search of the position - don't store it */
@@ -673,7 +673,7 @@ private:
             /* be careful to cause cutoffs when checked */
             m_stackItr->eval = -s_mateValue + m_ply;
         } else {
-            correction = m_searchTables.getCorrectionHistory(board);
+            correction = getCorrection(board);
             /* update current stack with the static evaluation */
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
@@ -820,6 +820,29 @@ private:
         m_stackItr--;
         m_repetition.remove();
         m_ply--;
+    }
+
+    /* evaluation correction of the position - board and continuation (previous move) corrections */
+    inline Score getCorrection(const BitBoard& board)
+    {
+        Score correction = m_searchTables.getCorrectionHistory(board);
+
+        if (m_ply > 0 && !(m_stackItr - 1)->move.isNull()) {
+            const auto& prev = *(m_stackItr - 1);
+            correction += m_searchTables.getContinuationCorrection(board.player, prev.piece, prev.move.toPos());
+        }
+
+        return correction;
+    }
+
+    inline void updateCorrection(const BitBoard& board, uint8_t depth, Score score, Score eval)
+    {
+        m_searchTables.updateCorrectionHistory(board, depth, score, eval);
+
+        if (m_ply > 0 && !(m_stackItr - 1)->move.isNull()) {
+            const auto& prev = *(m_stackItr - 1);
+            m_searchTables.updateContinuationCorrection(board.player, prev.piece, prev.move.toPos(), depth, score, eval);
+        }
     }
 
     /* fetch a potential TT move from a potential TT entry */

@@ -121,6 +121,16 @@ public:
         m_correctionHistory.update(board, depth, score, eval);
     }
 
+    inline Score getContinuationCorrection(Player player, Piece prevPiece, uint8_t prevTo) const
+    {
+        return m_correctionHistory.getContinuationCorrection(player, prevPiece, prevTo);
+    }
+
+    inline void updateContinuationCorrection(Player player, Piece prevPiece, uint8_t prevTo, uint8_t depth, Score score, Score eval)
+    {
+        m_correctionHistory.updateContinuation(player, prevPiece, prevTo, depth, score, eval);
+    }
+
     inline Score getCorrectionHistory(const BitBoard& board)
     {
         return m_correctionHistory.getCorrection(board);
