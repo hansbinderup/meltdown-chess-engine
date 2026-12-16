@@ -1,4 +1,4 @@
-"""Parses fastchess output (the results file written by run-sprt.sh) line by line."""
+"""Parses fastchess output (the results file written by run-match.sh) line by line."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ _GAMES = re.compile(rf"^Games: (\d+), Wins: (\d+), Losses: (\d+), Draws: (\d+), 
 _PENTA = re.compile(rf"^Ptnml\(0-2\): \[(\d+), (\d+), (\d+), (\d+), (\d+)\](?:, WL/DD Ratio: {_NUMBER})?")
 _LLR = re.compile(rf"^LLR: {_NUMBER} \({_NUMBER}%\) \({_NUMBER}, {_NUMBER}\) \[{_NUMBER}, {_NUMBER}\]")
 _SPRT_DONE = re.compile(r"SPRT \(.*\) completed - (H[01]) was accepted")
+# written by run-match.sh before the fastchess output: "Info Concurrency: 32"
+_INFO = re.compile(r"^Info ([^:]+): (.*)$")
 
 
 def _float(value: str | None) -> float | None:
@@ -52,7 +54,7 @@ class Report:
 
 
 @dataclass
-class SprtState:
+class MatchState:
     dev: str | None = None
     base: str | None = None
     settings: str | None = None  # "8+0.08, 1t, 16MB, 8moves_v3.pgn"
@@ -72,6 +74,7 @@ class SprtState:
     dev_white: Counter = field(default_factory=Counter)
     dev_black: Counter = field(default_factory=Counter)
     warnings: list[str] = field(default_factory=list)
+    info: dict[str, str] = field(default_factory=dict)  # details of the run from the test scripts
     finish_times: list[float] = field(default_factory=list)  # wall clock of each live "Finished game" line
 
     _pending: Report | None = None
@@ -86,6 +89,9 @@ class SprtState:
         if not stripped:
             return
 
+        if match := _INFO.match(stripped):
+            self.info[match.group(1).strip()] = match.group(2).strip()
+            return
         if match := _FINISHED.match(stripped):
             self._finished_game(match, now)
             return
@@ -97,7 +103,7 @@ class SprtState:
             return
         if match := _MATCHUP.match(stripped):
             self._flush()
-            # results are from the first engine's view - that's the dev engine (run-sprt.sh passes it first)
+            # results are from the first engine's view - that's the dev engine (run-match.sh passes it first)
             self.dev, self.base = match.group(1), match.group(2)
             self.settings = match.group(3)
             self._pending = Report()

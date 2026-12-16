@@ -6,14 +6,14 @@
         "options": []
     },
     "each": {
-        "options": ["Hash=16", "Threads=1"]
+        "options": ["Hash=128", "Threads=1"]
     },
     "tournament": {
-        "rounds": 50000,
-        "concurrency": 8,
+        "games": 1000,
+        "concurrency": "auto",
         "time_control": "8+0.08",
-        "opening_book": "tests/books/8moves_v3.pgn",
-        "opening_book_plies": 16
+        "opening_book": "tests/books/Pohl.epd",
+        "opening_book_url": "https://raw.githubusercontent.com/AndyGrant/openbench-books/master/Pohl.epd.zip"
     },
     "adjudication": {
         "resign_move_count": 3,
@@ -23,11 +23,6 @@
         "draw_score": 20
     },
     "sprt": {
-        "enabled": true,
-        "elo0": 0,
-        "elo1": 5,
-        "alpha": 0.05,
-        "beta": 0.05,
-        "model": "normalized"
+        "enabled": false
     }
 }

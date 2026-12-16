@@ -1,7 +1,7 @@
-## Fastchess SPRT tests
+## Fastchess matches
 
-Local alternative to OpenBench - runs SPRT tests on a single machine using
-[fastchess](https://github.com/Disservin/fastchess).
+Local alternative to OpenBench - runs SPRT tests and fixed-games matches (eg. release tests) on a
+single machine using [fastchess](https://github.com/Disservin/fastchess).
 
 ### Setup
 
@@ -15,45 +15,65 @@ export FASTCHESS=$(pwd)/fastchess/fastchess
 
 `jq` is required for reading the config.
 
-Optionally copy `config.json.example` to `config.json` to adjust the settings - otherwise the
-example config is used.
-
 ### Running
 
 ```
-./tests/fastchess/run-sprt.sh main
+./tests/fastchess/run-match.sh main                              # SPRT: the working tree against main
+./tests/fastchess/run-match.sh -c release-ltc v1.9 main -d       # release test: main against v1.9 at LTC
+./tests/fastchess/run-match.sh -c release-stc v1.9 path/to/meltdown --threads 4
 ```
 
-This builds the current working tree (including uncommitted changes) as `meltdown-dev` and the
-provided ref as `meltdown-base`. The base is built from a temporary git worktree, so the current
-checkout is never touched. Leave out the ref to reuse the previously built engines.
+`run-match.sh [options] [<base> [dev]]` builds the two versions and plays them against each other.
+A version is a git ref (branch, tag or commit) or the path to an engine binary - dev defaults to the
+current working tree (including uncommitted changes). Refs are built from a temporary git worktree,
+so the current checkout is never touched. Leave out both versions to reuse the previously built
+engines. In the results the engines are named after their branch or ref.
 
 The results are written to the `outputs` directory. Each opening is played twice (once from each
-side) and the result is reported with pentanomial statistics.
+side) and the result is reported with pentanomial statistics from dev's view.
+
+### Configs
+
+The settings are taken from a config in `configs/`, chosen with `-c/--config` (default: `sprt`):
+
+| config        | games         | time control | hash   | book            |
+| :------------ | :------------ | :----------- | :----- | :-------------- |
+| `sprt`        | SPRT `[0, 5]` | `8+0.08`     | 16 MB  | `8moves_v3.pgn` |
+| `release-stc` | 1000          | `8+0.08`     | 128 MB | `Pohl.epd`      |
+| `release-ltc` | 1000          | `40+0.4`     | 128 MB | `Pohl.epd`      |
+
+`--config` also takes a path to your own config. `--games`, `--tc`, `--threads`, `--hash`, `--book`
+and `--concurrency` override the config - see `run-match.sh --help`. The concurrency is `auto` in the
+configs: the number of cores divided by the threads, so the engines don't compete for cores.
+
+The Pohl book is the one OpenBench uses - it's downloaded to `tests/books/Pohl.epd` on the first run
+(`opening_book_url` in the config).
 
 ### Dashboard
 
-`meltdown-sprt` shows a running (or finished) match as a live terminal dashboard: Elo, LLR between the
-bounds, W/D/L, pentanomial pairs, game endings and graphs of the LLR and Elo over the games.
+`meltdown-match` shows a running (or finished) match as a live terminal dashboard: Elo, LLR between the
+bounds (for SPRT runs), W/L/D, pentanomial pairs, game endings and graphs of the LLR and Elo over the games.
 
 ```
-./tests/fastchess/run-sprt.sh --dashboard main     # run the match in the dashboard
+./tests/fastchess/run-match.sh --dashboard main    # run the match in the dashboard
 
-meltdown-sprt                                      # follow the newest results file (eg. in another terminal)
-meltdown-sprt tests/fastchess/outputs/results_<time>.txt
-meltdown-sprt --once <file>                        # print the current state and exit
+meltdown-match                                     # follow the newest results file (eg. in another terminal)
+meltdown-match tests/fastchess/outputs/results_<time>.txt
+meltdown-match --once <file>                       # print the current state and exit
 ```
 
-With the nix dev shell (`nix develop`) `meltdown-sprt` is already on the PATH. Without nix:
+With the nix dev shell (`nix develop`) `meltdown-match` is already on the PATH. Without nix:
 `pip install -e tests/fastchess/dashboard` (requires python 3.10+ and installs rich).
 
 The stats are taken from fastchess' reports, which are printed every 10 game pairs. Following a file
 can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` stops the match
 as usual - note that fastchess doesn't print final results when interrupted, so the last report is shown.
+When the match is over the result is printed below the dashboard in a few plain lines.
 
 ### Guidelines
 
-* `concurrency`: number of *physical* cores - leave one free if the machine is used meanwhile.
+* `concurrency`: `auto` uses all cores - use the number of *physical* cores if they're hyperthreaded and
+  leave one free if the machine is used meanwhile.
 * `time_control`: `8+0.08` (STC) for most tests - verify bigger changes at `40+0.4` (LTC).
 * `sprt`: `[0, 5]` for gainers, `[-5, 0]` for non-regression (simplifications, refactors).
 * `opening_book`: the included `8moves_v3.pgn` works, but an unbalanced book such as
