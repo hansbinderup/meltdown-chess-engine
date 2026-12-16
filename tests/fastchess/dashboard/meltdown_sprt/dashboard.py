@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 import os
 import re
 import select
@@ -69,6 +70,12 @@ class Dashboard:
 
     # ---------------------------------------------------------------- header
 
+    @property
+    def _fixed_games(self) -> bool:
+        """A match with a fixed number of games (run-release.sh) - no LLR in the reports."""
+        last = self.state.last
+        return last is not None and last.llr is None and self.state.elo0 is None
+
     def _status(self) -> Text:
         state = self.state
         if state.verdict == "H1":
@@ -77,6 +84,8 @@ class Dashboard:
             return Text("✘ H0 accepted - failed", style="bold red")
         if state.interrupted:
             return Text("interrupted - no verdict (the stats are from the last report)", style="bold yellow")
+        if state.finished and self._fixed_games:
+            return Text("✔ finished - all games played", style="bold green")
         if state.finished:
             return Text("finished without a verdict", style="bold yellow")
         if self.stopping:
@@ -93,8 +102,11 @@ class Dashboard:
         if state.settings:
             match += f"  ({state.settings})"
         grid.add_row("Match", match)
-        bounds = f"elo0={_fmt(state.elo0)}  elo1={_fmt(state.elo1)}" if state.elo0 is not None else "- (shown with the first report)"
-        grid.add_row("SPRT", bounds)
+        if self._fixed_games:
+            grid.add_row("SPRT", "off - fixed number of games" + (f" ({state.max_games:,})" if state.max_games else ""))
+        else:
+            bounds = f"elo0={_fmt(state.elo0)}  elo1={_fmt(state.elo1)}" if state.elo0 is not None else "- (shown with the first report)"
+            grid.add_row("SPRT", bounds)
         grid.add_row("Status", self._status())
 
         end = self.ended or dt.datetime.now()
@@ -103,6 +115,8 @@ class Dashboard:
         if rate <= 0 and elapsed > 0 and state.finished_games:
             rate = state.finished_games / elapsed * 60
         games = f"{state.finished_games:,} finished"
+        if self._fixed_games and state.max_games:
+            games += f" of {state.max_games:,}"
         if last:
             games += f" · {last.games:,} in the last report"
         if rate > 0:
@@ -112,12 +126,16 @@ class Dashboard:
         eta = self._eta(rate)
         grid.add_row("Elapsed", (_duration(elapsed) if self.started else "-") + (f" · {eta}" if eta else ""))
         grid.add_row("Source", self.source)
-        return Panel(grid, title="Meltdown SPRT", border_style="cyan")
+        title = "Meltdown match" if self._fixed_games else "Meltdown SPRT"
+        return Panel(grid, title=title, border_style="cyan")
 
     def _eta(self, rate: float) -> str:
         """Games to the bound the LLR is heading for, assuming it keeps its average drift so far - a rough guide,
         the LLR is a random walk."""
         state, last = self.state, self.state.last
+        if self._fixed_games and not state.finished and state.max_games and rate > 0:
+            remaining = state.max_games - state.finished_games
+            return f"~{_duration(remaining / rate * 60)} left"
         if state.finished or not last or last.llr is None or state.lower is None or state.upper is None:
             return ""
         if last.games < 200 or abs(last.llr) < 0.3:
@@ -134,7 +152,7 @@ class Dashboard:
 
     def _results(self, last: Report | None) -> Table:
         state = self.state
-        table = Table(title="Results (dev's view)", expand=True, show_header=False)
+        table = Table(title=f"Results ({state.dev or 'dev'}'s view)", expand=True, show_header=False)
         table.add_column(style="bold", no_wrap=True)
         table.add_column(no_wrap=True)
         if last is None:
@@ -196,7 +214,7 @@ class Dashboard:
 
     def _colours(self) -> Table:
         state = self.state
-        table = Table(title="Dev by colour", expand=True)
+        table = Table(title=f"{state.dev or 'Dev'} by colour", expand=True)
         table.add_column("Colour")
         table.add_column("W / D / L", justify="right")
         table.add_column("Score", justify="right")
@@ -226,7 +244,8 @@ class Dashboard:
         llr.lines.append(HLine(0.0, "grey37", priority=0))
 
         elo = Chart("Elo ± error", height=height, y_format="{:+.1f}", min_span=4.0)
-        points = [r for r in reports if r.elo is not None and r.elo_error is not None]
+        # the Elo is infinite (and the error nan) while one side has scored everything - eg. in a short match
+        points = [r for r in reports if r.elo is not None and r.elo_error is not None and math.isfinite(r.elo) and math.isfinite(r.elo_error)]
         # the first reports have huge error bars - keep them from flattening the rest of the chart
         if len(points) > 10:
             points = points[len(points) // 20:]
@@ -264,7 +283,9 @@ class Dashboard:
         chart_height = max(min(spare // (1 if side_by_side else 2) - 3, 18), 6)
         llr, elo = self._charts(chart_height)
 
-        if side_by_side:
+        if self._fixed_games:
+            charts = elo  # no LLR without an SPRT
+        elif side_by_side:
             charts = Table.grid(expand=True, padding=(0, 2))
             charts.add_column(ratio=1)
             charts.add_column(ratio=1)

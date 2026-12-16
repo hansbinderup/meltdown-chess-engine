@@ -51,6 +51,21 @@ The stats are taken from fastchess' reports, which are printed every 10 game pai
 can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` stops the match
 as usual - note that fastchess doesn't print final results when interrupted, so the last report is shown.
 
+### Release tests
+
+`run-release.sh` plays a fixed number of games (no SPRT) between two versions to measure the Elo
+difference, eg. a new release against the previous one:
+
+```
+./tests/fastchess/run-release.sh --dashboard main v1.9 40+0.4
+./tests/fastchess/run-release.sh --games 2000 --concurrency 16 path/to/meltdown v1.9 8+0.08
+```
+
+The versions are git refs (built from temporary git worktrees) or paths to engine binaries, and the
+results are from the first version's view. Defaults: 1000 games, 128 MB hash, all cores and the
+Pohl opening book (the one OpenBench uses), which is downloaded to `tests/books/Pohl.epd` on the
+first run. See `run-release.sh --help` for the options.
+
 ### Guidelines
 
 * `concurrency`: number of *physical* cores - leave one free if the machine is used meanwhile.
