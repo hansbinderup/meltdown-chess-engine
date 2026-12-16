@@ -729,11 +729,24 @@ private:
 
         const auto ttMove = tryFetchTtMove(ttProbe);
 
+        /* qsearch futility pruning: a capture that doesn't win material can't raise
+         * the static evaluation (plus a margin) above alpha */
+        const Score futilityBase = m_stackItr->eval + spsa::qsFutilityMargin;
+
         /* noisy picker auto prunes bad noisy - no need to handle it here */
         MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
 
         while (const auto& moveOpt = picker.pickNextMove(board)) {
             const auto move = moveOpt.value();
+
+            if (!isChecked
+                && move.isCapture()
+                && !move.isPromotionMove()
+                && futilityBase <= alpha
+                && !evaluation::SeeSwap::isGreaterThanMargin(board, move, 1)) {
+                bestScore = std::max(bestScore, futilityBase);
+                continue;
+            }
 
             if (!makeMove(board, move)) {
                 continue;
