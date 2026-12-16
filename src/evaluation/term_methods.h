@@ -154,6 +154,14 @@ template<Player player>
     return bucket * 64 + utils::relativePosition<player>(pos);
 }
 
+/* closedness of the position -> amount of rammed pawn pairs (capped at 8)
+ * knights are usually stronger and rooks weaker in closed positions */
+[[nodiscard]] static inline uint8_t getClosedness(const BitBoard& board)
+{
+    const uint64_t rammed = board.pieces(WhitePawn) & utils::pushForward<PlayerBlack>(board.pieces(BlackPawn));
+    return std::min(std::popcount(rammed), 8);
+}
+
 /* registers the attacks of a single piece in the context - used by the terms that consume ctx
  * attacks: all attacked squares (including our own pieces)
  * moves:   attacked squares that are not occupied by our own pieces */
@@ -372,6 +380,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
 
     const uint64_t knights = board.pieces(ourKnight);
+    const uint8_t closedness = getClosedness(board);
 
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
@@ -398,6 +407,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
         ADD_SCORE_INDEXED(knightMobilityScore, mobilityCount);
+        ADD_SCORE_INDEXED(knightClosedness, closedness);
 
         registerAttacks<player, Knight>(ctx, attacks, moves);
 
@@ -492,6 +502,7 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     constexpr uint64_t row8Mask = player == PlayerWhite ? s_row8Mask : s_row1Mask;
 
     const uint64_t rooks = board.pieces(ourRooks);
+    const uint8_t closedness = getClosedness(board);
     const uint64_t ourPawns = board.pieces(ourPawn);
     const uint64_t theirPawns = board.pieces(theirPawn);
     const uint64_t theirKings = board.pieces(theirKing);
@@ -513,6 +524,7 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
         ADD_SCORE_INDEXED(rookMobilityScore, mobilityCount);
+        ADD_SCORE_INDEXED(rookClosedness, closedness);
 
         registerAttacks<player, Rook>(ctx, attacks, moves);
 

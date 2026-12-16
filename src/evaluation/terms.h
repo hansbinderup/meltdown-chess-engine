@@ -30,12 +30,14 @@ using WeightTable = std::array<TermScore, T>;
     TERM(knightMobilityScore, 9)        \
     TERM(knightOutpostScore, 4)         \
     TERM(knightShelterBonus, 1)         \
+    TERM(knightClosedness, 9)           \
     TERM(bishopMobilityScore, 14)       \
     TERM(bishopOutpostScore, 4)         \
     TERM(bishopShelterBonus, 1)         \
     TERM(badBishopScore, 9)             \
     TERM(bishopLongDiagScore, 1)        \
     TERM(rookMobilityScore, 15)         \
+    TERM(rookClosedness, 9)             \
     TERM(queenMobilityScore, 28)        \
     TERM(queenDiscoveredAttackScore, 1) \
     TERM(kingVirtualMobilityScore, 28)  \
