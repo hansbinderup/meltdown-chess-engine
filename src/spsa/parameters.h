@@ -33,6 +33,8 @@
     TUNABLE(seeQuietMargin, Score, 60, 20, 120, 5)                  \
     TUNABLE(seeNoisyMargin, Score, 20, 5, 50, 2)                    \
     TUNABLE(seMargin, Score, 16, 4, 64, 4)                          \
+    TUNABLE(seDoubleMargin, Score, 20, 0, 60, 3)                    \
+    TUNABLE(seTripleMargin, Score, 100, 40, 250, 10)                \
     TUNABLE(aspirationWindow, Score, 25, 10, 60, 3)                 \
     TUNABLE(aspirationMaxWindow, uint16_t, 500, 200, 1000, 50)      \
     TUNABLE(pawnCorrectionWeight, uint16_t, 404, 100, 500, 25)      \
@@ -72,6 +74,7 @@ constexpr inline uint8_t lmrDepthLimit = 3; /* minimum depth */
 constexpr inline uint8_t lmrMinMoves = 2; /* moves searched before reducing */
 constexpr inline uint8_t seDepthLimit = 8; /* minimum depth */
 constexpr inline uint8_t seTtDepthMargin = 3;
+constexpr inline uint8_t seDoubleExtensionsLimit = 6; /* per line */
 constexpr inline uint8_t aspirationMinDepth = 4;
 }
 
