@@ -450,7 +450,7 @@ private:
              * mute warnings from OpenBench */
             std::ignore = val;
         }),
-        ucioption::make<ucioption::spin>("Hash", s_defaultTtSizeMb, ucioption::Limits { .min = 1, .max = 1024 }, [](int64_t val) { core::TranspositionTable::setSizeMb(val); }),
+        ucioption::make<ucioption::spin>("Hash", s_defaultTtSizeMb, ucioption::Limits { .min = 1, .max = s_maxTtSizeMb }, [](int64_t val) { core::TranspositionTable::setSizeMb(val); }),
         ucioption::make<ucioption::spin>("Threads", 1, ucioption::Limits { .min = 1, .max = s_maxThreads }, [](int64_t val) {
             s_evaluator.resizeSearchers(val);
         }),

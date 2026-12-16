@@ -136,11 +136,13 @@ public:
         }
 
         s_tableSize = tableSizeFromMb(sizeMb);
+        s_sizeMb = sizeMb;
         s_table = static_cast<TtBucket*>(utils::alignedAllocLarge(alignof(TtBucket), s_tableSize * sizeof(TtBucket)));
 
         if (s_table == nullptr) {
             fmt::println("Could not allocate memory for hash table");
             s_tableSize = 0;
+            s_sizeMb = 0;
         }
 
         clear();
@@ -155,7 +157,7 @@ public:
 
     static std::size_t getSizeMb()
     {
-        return (s_tableSize / 1024 / 1024) * sizeof(TtBucket);
+        return s_sizeMb;
     }
 
     static void clear()
@@ -184,15 +186,17 @@ public:
 
         /* should be returned as permill */
         uint16_t permill = 0;
+        const uint8_t age = s_age.load(std::memory_order_relaxed);
 
         /* table access is pseudo random so the most efficient way of finding
          * the permill occupation must be accessing 1000 random entries and
-         * check if they're already written to */
+         * check if they're written to in the current search */
         for (uint16_t i = 0; i < 1000; i++) {
             const auto& entry = s_table[i / s_ttBucketEntries].entries[i % s_ttBucketEntries];
             const uint64_t key = entry.key.load(std::memory_order_relaxed);
+            const auto data = entry.data.load(std::memory_order_relaxed);
 
-            if (key != 0) {
+            if (key != 0 && data.info.age() == age) {
                 permill++;
             }
         }
@@ -315,6 +319,7 @@ public:
 
 private:
     static inline std::size_t s_tableSize { 0 };
+    static inline std::size_t s_sizeMb { 0 };
     static inline TtBucket* s_table;
     static inline std::atomic<uint8_t> s_age { 0 };
 

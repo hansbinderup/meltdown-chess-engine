@@ -325,3 +325,41 @@ TEST_CASE("Transposition Table - Test entry", "[TT]")
         REQUIRE(*test == nearMate); /* score should be converted from absolute -> relative again */
     }
 }
+
+TEST_CASE("Transposition Table - Size", "[TT]")
+{
+    for (const std::size_t sizeMb : { 1, 3, 16, 64 }) {
+        core::TranspositionTable::setSizeMb(sizeMb);
+        REQUIRE(TranspositionTable::getSizeMb() == sizeMb);
+    }
+}
+
+TEST_CASE("Transposition Table - Hash full", "[TT]")
+{
+    core::TranspositionTable::setSizeMb(1);
+    REQUIRE(TranspositionTable::getHashFull() == 0);
+
+    const auto move = movegen::Move::create(A2, A4, false);
+
+    /* fill the entries sampled by hash full */
+    for (std::size_t i = 0; i < TranspositionTable::s_tableSize; i++) {
+        auto& bucket = TranspositionTable::s_table[i];
+        for (auto& entry : bucket.entries) {
+            const TtEntryData data {
+                .depth = depth,
+                .info = TtInfo(TtExact, false, TranspositionTable::s_age.load()),
+                .score = 0,
+                .eval = 0,
+                .move = move,
+            };
+            entry.data.store(data);
+            entry.key.store(TtEntry::encodeKey(i + 1, data));
+        }
+    }
+
+    REQUIRE(TranspositionTable::getHashFull() == 1000);
+
+    /* entries from previous searches don't count */
+    TranspositionTable::incrementAge();
+    REQUIRE(TranspositionTable::getHashFull() == 0);
+}
