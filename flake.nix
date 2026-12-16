@@ -6,7 +6,7 @@
 
     # the meltune binary (tuner/scripts) - keep it on the same version as subprojects/meltune.wrap,
     # so 'meltune export' in the engine and the binary match. TODO: the v0.2.0 tag once it's released
-    meltune.url = "github:hansbinderup/meltune/dadc8162bde63be260833aa29ae69b6c44894971";
+    meltune.url = "github:hansbinderup/meltune/0d0496014103814a712ced96040f79c612895512";
     meltune.inputs.nixpkgs.follows = "nixpkgs";
   };
 

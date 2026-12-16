@@ -1,7 +1,7 @@
 [wrap-git]
 directory = meltune
 url = https://github.com/hansbinderup/meltune.git
-revision = dadc8162bde63be260833aa29ae69b6c44894971
+revision = 0d0496014103814a712ced96040f79c612895512
 depth = 1
 
 [provide]
