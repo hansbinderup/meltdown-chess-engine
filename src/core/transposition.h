@@ -5,6 +5,7 @@
 #include "utils/memory.h"
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -75,9 +76,19 @@ struct TtEntryData {
 
 static_assert(std::atomic<TtEntryData>::is_always_lock_free);
 
+static_assert(sizeof(TtEntryData) == sizeof(uint64_t));
+
+/* the key is stored xor'ed with the data - if threads write the key and the data
+ * of an entry at the same time then the key won't match the data anymore and the
+ * entry is ignored instead of returning the data of another position */
 struct TtEntry {
     std::atomic<uint64_t> key { 0 };
     std::atomic<TtEntryData> data;
+
+    static inline uint64_t encodeKey(uint64_t key, const TtEntryData& data)
+    {
+        return key ^ std::bit_cast<uint64_t>(data);
+    }
 };
 
 /* entries sharing the same index - one bucket fills exactly one cache line
@@ -197,9 +208,10 @@ public:
 
         for (auto& entry : bucket.entries) {
             const uint64_t entryKey = entry.key.load(std::memory_order_relaxed);
+            const auto entryData = entry.data.load(std::memory_order_relaxed);
 
-            if (entryKey == key) {
-                return entry.data.load(std::memory_order_relaxed);
+            if (entryKey == TtEntry::encodeKey(key, entryData)) {
+                return entryData;
             }
         }
 
@@ -223,8 +235,9 @@ public:
 
         for (auto& entry : bucket.entries) {
             const uint64_t entryKey = entry.key.load(std::memory_order_relaxed);
+            const auto entryData = entry.data.load(std::memory_order_relaxed);
 
-            if (entryKey == key) {
+            if (entryKey == TtEntry::encodeKey(key, entryData)) {
                 replace = &entry;
                 sameKey = true;
                 break;
@@ -239,7 +252,6 @@ public:
                 continue;
             }
 
-            const auto entryData = entry.data.load(std::memory_order_relaxed);
             const int32_t value = entryValue(entryData, age);
             if (value < replaceValue) {
                 replace = &entry;
@@ -270,7 +282,7 @@ public:
             };
 
             // Can be racy
-            replace->key.store(key, std::memory_order_relaxed);
+            replace->key.store(TtEntry::encodeKey(key, newData), std::memory_order_relaxed);
             replace->data.store(newData, std::memory_order_relaxed);
         }
     }
