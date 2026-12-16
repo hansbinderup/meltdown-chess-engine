@@ -128,6 +128,7 @@ private:
             .pieceAttacks {},
             .threats { 0, 0 },
             .attacked { 0, 0 },
+            .attackedTwice { 0, 0 },
             .attackedByLesser { 0, 0 },
             .passedPawns { 0, 0 },
         };
@@ -144,6 +145,10 @@ private:
         /* pawn and king attacks are already full attack masks (including defended pieces) */
         ctx.attacked[PlayerWhite] = ctx.pawnAttacks[PlayerWhite] | ctx.kingZone[PlayerWhite];
         ctx.attacked[PlayerBlack] = ctx.pawnAttacks[PlayerBlack] | ctx.kingZone[PlayerBlack];
+
+        /* squares attacked by two pawns or by a pawn and the king */
+        ctx.attackedTwice[PlayerWhite] = attackgen::getPawnDoubleAttacks<PlayerWhite>(board) | (ctx.pawnAttacks[PlayerWhite] & ctx.kingZone[PlayerWhite]);
+        ctx.attackedTwice[PlayerBlack] = attackgen::getPawnDoubleAttacks<PlayerBlack>(board) | (ctx.pawnAttacks[PlayerBlack] & ctx.kingZone[PlayerBlack]);
 
         ctx.attackedByLesser[PlayerWhite] = ctx.pawnAttacks[PlayerWhite];
         ctx.attackedByLesser[PlayerBlack] = ctx.pawnAttacks[PlayerBlack];

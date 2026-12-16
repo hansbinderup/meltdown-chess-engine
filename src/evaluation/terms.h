@@ -48,6 +48,7 @@ using WeightTable = std::array<TermScore, T>;
     TERM(queenAttacks, 5)               \
     TERM(pawnPushThreats, 6)            \
     TERM(hangingPieces, 5)              \
+    TERM(restrictedSquares, 1)          \
     TERM(backwardPawnPenalty, 2)        \
     TERM(rookBehindPassedPawn, 2)       \
     TERM(blockedPassedPawn, 8)          \
