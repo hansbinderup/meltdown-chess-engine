@@ -268,7 +268,8 @@ public:
                  * the static evaluation beats beta by a margin - assume that the search would as well */
                 if (depth <= spsa::rfpDepthLimit && !scoreIsMate(beta)
                     && m_stackItr->eval - spsa::rfpMargin * (depth - isImproving) >= beta) {
-                    return m_stackItr->eval;
+                    /* fail firm: blend towards beta, as the static evaluation is only an estimate */
+                    return (m_stackItr->eval + beta) / 2;
                 }
 
                 /* null move pruning: https://www.chessprogramming.org/Null_Move_Pruning
@@ -786,7 +787,8 @@ private:
         m_repetition.remove();
 
         if (score >= beta) {
-            return beta;
+            /* fail soft - but don't trust an unproven mate score from a null move search */
+            return scoreIsMate(score) ? beta : score;
         }
 
         return std::nullopt;
