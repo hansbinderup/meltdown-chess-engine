@@ -31,8 +31,8 @@ fathom = subproject('fathom')
 fathom_dep = fathom.get_variable('fathom_dep')
 
 # meltune: the tuner (github.com/hansbinderup/meltune) - the engine only uses its header only trace macros,
-# which are compiled out unless tuning. tuning builds also build the standalone meltune binary
-meltune = subproject('meltune', default_options: ['tools=' + get_option('tuning').to_string()])
+# which are compiled out unless tuning. the meltune binary comes from the nix dev shell (flake.nix)
+meltune = subproject('meltune', default_options: ['tools=false'])
 meltune_dep = meltune.get_variable('meltune_dep')
 
 meltdown_dep = declare_dependency(
