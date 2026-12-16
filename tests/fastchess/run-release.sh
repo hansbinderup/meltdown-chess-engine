@@ -15,7 +15,8 @@ set -eo pipefail
 # options:
 #   -d, --dashboard          show the match in the live dashboard (meltdown-sprt)
 #   -g, --games <n>          number of games (default: 1000)
-#   -c, --concurrency <n>    games played at the same time (default: number of cores)
+#   -c, --concurrency <n>    games played at the same time (default: number of cores / threads)
+#   -t, --threads <n>        search threads per engine (default: 1)
 #       --hash <mb>          hash size for both engines (default: 128)
 #       --book <file>        opening book, .epd or .pgn (default: tests/books/Pohl.epd, downloaded if missing)
 #
@@ -30,13 +31,14 @@ POHL_BOOK="$ROOT/tests/books/Pohl.epd"
 POHL_URL="https://raw.githubusercontent.com/AndyGrant/openbench-books/master/Pohl.epd.zip"
 
 usage() {
-    sed -n '5,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
 DASHBOARD=false
 GAMES=1000
-CONCURRENCY="$(nproc)"
+CONCURRENCY=""
+THREADS=1
 HASH=128
 BOOK="$POHL_BOOK"
 POSITIONAL=()
@@ -45,6 +47,7 @@ while [[ $# -gt 0 ]]; do
         -d|--dashboard) DASHBOARD=true ;;
         -g|--games) GAMES="$2"; shift ;;
         -c|--concurrency) CONCURRENCY="$2"; shift ;;
+        -t|--threads) THREADS="$2"; shift ;;
         --hash) HASH="$2"; shift ;;
         --book) BOOK="$(realpath "$2")"; shift ;;
         -h|--help) usage ;;
@@ -64,6 +67,17 @@ TIME_CONTROL="${POSITIONAL[2]}"
 if [[ ! "$GAMES" =~ ^[0-9]+$ ]] || (( GAMES < 2 || GAMES % 2 )); then
     echo "--games must be an even number - each opening is played from both sides"
     exit 1
+fi
+
+if [[ ! "$THREADS" =~ ^[0-9]+$ ]] || (( THREADS < 1 )); then
+    echo "--threads must be a positive number"
+    exit 1
+fi
+
+# each game runs two engines, but only one of them searches at a time (no pondering)
+if [ -z "$CONCURRENCY" ]; then
+    CONCURRENCY=$(( $(nproc) / THREADS ))
+    (( CONCURRENCY >= 1 )) || CONCURRENCY=1
 fi
 
 if ! command -v "$FASTCHESS" > /dev/null; then
@@ -187,7 +201,7 @@ RESULT_OUTPUT="$OUTPUT_DIR/results_release_$FILENAME_SUFFIX.txt"
 PGN_OUTPUT="$OUTPUT_DIR/games_release_$FILENAME_SUFFIX.pgn"
 
 echo "Running release test: $NEW_NAME VS $OLD_NAME"
-echo "Games: $GAMES, Time control: $TIME_CONTROL, Hash: $HASH MB, Opening book: $BOOK, Concurrency: $CONCURRENCY"
+echo "Games: $GAMES, Time control: $TIME_CONTROL, Hash: $HASH MB, Threads: $THREADS, Opening book: $BOOK, Concurrency: $CONCURRENCY"
 if ! $DASHBOARD; then
     echo "Follow using:"
     echo "tail -f $RESULT_OUTPUT"
@@ -209,7 +223,7 @@ output() {
 "$FASTCHESS" \
     -engine cmd="$NEW_CMD" name="$NEW_NAME" \
     -engine cmd="$OLD_CMD" name="$OLD_NAME" \
-    -each proto=uci tc="$TIME_CONTROL" option.Hash="$HASH" option.Threads=1 \
+    -each proto=uci tc="$TIME_CONTROL" option.Hash="$HASH" option.Threads="$THREADS" \
     -rounds "$((GAMES / 2))" -games 2 -repeat -recover \
     -concurrency "$CONCURRENCY" \
     "${OPENING_STRING[@]}" \

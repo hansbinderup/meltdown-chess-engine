@@ -62,9 +62,12 @@ difference, eg. a new release against the previous one:
 ```
 
 The versions are git refs (built from temporary git worktrees) or paths to engine binaries, and the
-results are from the first version's view. Defaults: 1000 games, 128 MB hash, all cores and the
+results are from the first version's view. Defaults: 1000 games, 128 MB hash, 1 thread, all cores and the
 Pohl opening book (the one OpenBench uses), which is downloaded to `tests/books/Pohl.epd` on the
 first run. See `run-release.sh --help` for the options.
+
+Use `--threads <n>` for multi-threaded runs - the concurrency then defaults to the cores divided by the
+threads, so the engines don't compete for cores.
 
 ### Guidelines
 
