@@ -34,18 +34,18 @@ side) and the result is reported with pentanomial statistics.
 
 ### Dashboard
 
-`meltdown-sprt` shows a running (or finished) match as a live terminal dashboard: Elo, LLR between the
-bounds, W/D/L, pentanomial pairs, game endings and graphs of the LLR and Elo over the games.
+`meltdown-match` shows a running (or finished) match as a live terminal dashboard: Elo, LLR between the
+bounds (for SPRT runs), W/L/D, pentanomial pairs, game endings and graphs of the LLR and Elo over the games.
 
 ```
 ./tests/fastchess/run-sprt.sh --dashboard main     # run the match in the dashboard
 
-meltdown-sprt                                      # follow the newest results file (eg. in another terminal)
-meltdown-sprt tests/fastchess/outputs/results_<time>.txt
-meltdown-sprt --once <file>                        # print the current state and exit
+meltdown-match                                     # follow the newest results file (eg. in another terminal)
+meltdown-match tests/fastchess/outputs/results_<time>.txt
+meltdown-match --once <file>                       # print the current state and exit
 ```
 
-With the nix dev shell (`nix develop`) `meltdown-sprt` is already on the PATH. Without nix:
+With the nix dev shell (`nix develop`) `meltdown-match` is already on the PATH. Without nix:
 `pip install -e tests/fastchess/dashboard` (requires python 3.10+ and installs rich).
 
 The stats are taken from fastchess' reports, which are printed every 10 game pairs. Following a file

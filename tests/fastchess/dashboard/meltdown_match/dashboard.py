@@ -1,4 +1,4 @@
-"""Renders the SPRT state and follows a results file (or stdin) live."""
+"""Renders the match state and follows a results file (or stdin) live."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from meltdown_sprt.chart import Band, Chart, HLine, Series
-from meltdown_sprt.parser import Report, SprtState
+from meltdown_match.chart import Band, Chart, HLine, Series
+from meltdown_match.parser import Report, MatchState
 
 MAX_WIDTH = 160
 
@@ -61,7 +61,7 @@ def start_time_from_name(path: Path) -> dt.datetime | None:
 
 
 class Dashboard:
-    def __init__(self, state: SprtState, source: str, started: dt.datetime | None) -> None:
+    def __init__(self, state: MatchState, source: str, started: dt.datetime | None) -> None:
         self.state = state
         self.source = source
         self.started = started  # unknown for a results file without the run-sprt.sh timestamp
@@ -323,7 +323,7 @@ class Dashboard:
 # -------------------------------------------------------------------- following
 
 
-def _drain_file(handle: IO[str], state: SprtState, partial: str, live_lines: bool) -> str:
+def _drain_file(handle: IO[str], state: MatchState, partial: str, live_lines: bool) -> str:
     chunk = handle.read()
     if not chunk:
         return partial
@@ -336,7 +336,7 @@ def _drain_file(handle: IO[str], state: SprtState, partial: str, live_lines: boo
 
 
 def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> int:
-    state = SprtState()
+    state = MatchState()
     dashboard = Dashboard(state, str(path), start_time_from_name(path))
 
     with path.open("r", errors="replace") as handle:
@@ -376,7 +376,7 @@ def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> i
 def follow_stream(stream: IO[str], label: str, console: Console, refresh: float) -> int:
     """Reads fastchess output from a pipe until it ends. The first ctrl+c is left to fastchess (it prints the final
     results and exits), a second one stops the dashboard."""
-    state = SprtState()
+    state = MatchState()
     dashboard = Dashboard(state, label, dt.datetime.now())
     interrupts = 0
 

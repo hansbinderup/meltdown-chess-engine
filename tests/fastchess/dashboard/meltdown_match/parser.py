@@ -54,7 +54,7 @@ class Report:
 
 
 @dataclass
-class SprtState:
+class MatchState:
     dev: str | None = None
     base: str | None = None
     settings: str | None = None  # "8+0.08, 1t, 16MB, 8moves_v3.pgn"

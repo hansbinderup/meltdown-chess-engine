@@ -7,7 +7,7 @@ set -eo pipefail
 # Runs a fastchess match (SPRT by default) between meltdown-dev and meltdown-base
 # based on config.json (falls back to config.json.example).
 # If a base ref is provided, the working tree is built as dev and the ref as base.
-# With --dashboard the match is shown in the live dashboard (meltdown-sprt) instead of the plain output.
+# With --dashboard the match is shown in the live dashboard (meltdown-match) instead of the plain output.
 #
 # The fastchess binary is taken from $FASTCHESS or from PATH.
 
@@ -34,12 +34,12 @@ done
 
 # the dashboard: installed (nix dev shell or pip install -e tests/fastchess/dashboard) or run from source with rich
 if $DASHBOARD; then
-    if command -v meltdown-sprt > /dev/null; then
-        DASHBOARD_CMD=(meltdown-sprt)
+    if command -v meltdown-match > /dev/null; then
+        DASHBOARD_CMD=(meltdown-match)
     elif python3 -c "import rich" 2> /dev/null; then
-        DASHBOARD_CMD=(env "PYTHONPATH=$SCRIPT_DIR/dashboard" python3 -m meltdown_sprt)
+        DASHBOARD_CMD=(env "PYTHONPATH=$SCRIPT_DIR/dashboard" python3 -m meltdown_match)
     else
-        echo "meltdown-sprt not found - use the nix dev shell or: pip install -e tests/fastchess/dashboard"
+        echo "meltdown-match not found - use the nix dev shell or: pip install -e tests/fastchess/dashboard"
         exit 1
     fi
 fi
@@ -140,7 +140,7 @@ echo "Rounds: $ROUNDS, Opening book: $OPENING_BOOK, Time control: $TIME_CONTROL,
 if ! $DASHBOARD; then
     echo "Follow using:"
     echo "tail -f $RESULT_OUTPUT"
-    echo "meltdown-sprt $RESULT_OUTPUT (live dashboard)"
+    echo "meltdown-match $RESULT_OUTPUT (live dashboard)"
 fi
 echo "<ctrl-c> will stop tests early"
 

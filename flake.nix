@@ -26,9 +26,9 @@
         dependencies = [ pkgs.python3Packages.rich ];
       };
 
-      # the SPRT dashboard (tests/fastchess/dashboard/): meltdown-sprt [results file]
-      sprt = pkgs: pkgs.python3Packages.buildPythonApplication {
-        pname = "meltdown-sprt";
+      # the match dashboard (tests/fastchess/dashboard/): meltdown-match [results file]
+      match = pkgs: pkgs.python3Packages.buildPythonApplication {
+        pname = "meltdown-match";
         version = "0.1.0";
         pyproject = true;
         src = ./tests/fastchess/dashboard;
@@ -39,7 +39,7 @@
     {
       packages = forAllSystems (pkgs: {
         meltdown-datagen = datagen pkgs;
-        meltdown-sprt = sprt pkgs;
+        meltdown-match = match pkgs;
       });
 
       devShells = forAllSystems (pkgs:
@@ -62,7 +62,7 @@
               # rich for running the datagen tool from source: cd datagen && python -m meltdown_datagen
               (pkgs.python3.withPackages (ps: [ ps.rich ]))
               (datagen pkgs) # meltdown-datagen on the PATH
-              (sprt pkgs) # meltdown-sprt on the PATH
+              (match pkgs) # meltdown-match on the PATH
               pkgs.fastchess
               pkgs.jq # tests/fastchess/run-sprt.sh
               meltune.packages.${pkgs.stdenv.hostPlatform.system}.default # tuner/scripts: meltune tune|spsa

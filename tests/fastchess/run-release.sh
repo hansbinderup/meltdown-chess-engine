@@ -13,7 +13,7 @@ set -eo pipefail
 # from temporary git worktrees, so the current checkout is never touched. Results are from <new>'s view.
 #
 # options:
-#   -d, --dashboard          show the match in the live dashboard (meltdown-sprt)
+#   -d, --dashboard          show the match in the live dashboard (meltdown-match)
 #   -g, --games <n>          number of games (default: 1000)
 #   -c, --concurrency <n>    games played at the same time (default: number of cores / threads)
 #   -t, --threads <n>        search threads per engine (default: 1)
@@ -88,12 +88,12 @@ fi
 
 # the dashboard: installed (nix dev shell or pip install -e tests/fastchess/dashboard) or run from source with rich
 if $DASHBOARD; then
-    if command -v meltdown-sprt > /dev/null; then
-        DASHBOARD_CMD=(meltdown-sprt)
+    if command -v meltdown-match > /dev/null; then
+        DASHBOARD_CMD=(meltdown-match)
     elif python3 -c "import rich" 2> /dev/null; then
-        DASHBOARD_CMD=(env "PYTHONPATH=$SCRIPT_DIR/dashboard" python3 -m meltdown_sprt)
+        DASHBOARD_CMD=(env "PYTHONPATH=$SCRIPT_DIR/dashboard" python3 -m meltdown_match)
     else
-        echo "meltdown-sprt not found - use the nix dev shell or: pip install -e tests/fastchess/dashboard"
+        echo "meltdown-match not found - use the nix dev shell or: pip install -e tests/fastchess/dashboard"
         exit 1
     fi
 fi
@@ -214,7 +214,7 @@ echo "Games: $GAMES, Time control: $TIME_CONTROL, Hash: $HASH MB, Threads: $THRE
 if ! $DASHBOARD; then
     echo "Follow using:"
     echo "tail -f $RESULT_OUTPUT"
-    echo "meltdown-sprt $RESULT_OUTPUT (live dashboard)"
+    echo "meltdown-match $RESULT_OUTPUT (live dashboard)"
 fi
 echo "<ctrl-c> will stop tests early"
 

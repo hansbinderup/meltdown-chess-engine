@@ -3,14 +3,14 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "meltdown-sprt"
+name = "meltdown-match"
 version = "0.1.0"
-description = "Live terminal dashboard for fastchess SPRT runs"
+description = "Live terminal dashboard for fastchess matches (SPRT and fixed games)"
 requires-python = ">=3.10"
 dependencies = ["rich>=13"]
 
 [project.scripts]
-meltdown-sprt = "meltdown_sprt.cli:main"
+meltdown-match = "meltdown_match.cli:main"
 
 [tool.setuptools]
-packages = ["meltdown_sprt"]
+packages = ["meltdown_match"]
