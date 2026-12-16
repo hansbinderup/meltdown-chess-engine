@@ -205,6 +205,14 @@ public:
             if (drawScore.has_value()) {
                 return drawScore.value();
             }
+
+            /* mate distance pruning: https://www.chessprogramming.org/Mate_Distance_Pruning
+             * a shorter mate has already been found - no need to search for a longer one */
+            alpha = std::max<Score>(alpha, -s_mateValue + m_ply);
+            beta = std::min<Score>(beta, s_mateValue - m_ply - 1);
+            if (alpha >= beta) {
+                return alpha;
+            }
         }
 
         /* singular extension search - the excluded move is skipped, so the result is not
