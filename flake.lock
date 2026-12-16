@@ -26,17 +26,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797417485,
-        "narHash": "sha256-Tg+rmpsKxzGtb2hwYSA4gfd807N7Q6rNY7LgN8vUnrc=",
+        "lastModified": 1797418804,
+        "narHash": "sha256-gm+VwOrOLK2lP0n9pIWTFbnOkDxTuZ3tXsjqvLfg83U=",
         "owner": "hansbinderup",
         "repo": "meltune",
-        "rev": "0d0496014103814a712ced96040f79c612895512",
+        "rev": "c254666c3998d6b0c140cca9ef524bcb198f9ac2",
         "type": "github"
       },
       "original": {
         "owner": "hansbinderup",
+        "ref": "v0.2.0",
         "repo": "meltune",
-        "rev": "0d0496014103814a712ced96040f79c612895512",
         "type": "github"
       }
     },

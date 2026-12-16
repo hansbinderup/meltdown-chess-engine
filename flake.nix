@@ -5,8 +5,8 @@
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
 
     # the meltune binary (tuner/scripts) - keep it on the same version as subprojects/meltune.wrap,
-    # so 'meltune export' in the engine and the binary match. TODO: the v0.2.0 tag once it's released
-    meltune.url = "github:hansbinderup/meltune/0d0496014103814a712ced96040f79c612895512";
+    # so 'meltune export' in the engine and the binary match
+    meltune.url = "github:hansbinderup/meltune/v0.2.0";
     meltune.inputs.nixpkgs.follows = "nixpkgs";
   };
 
