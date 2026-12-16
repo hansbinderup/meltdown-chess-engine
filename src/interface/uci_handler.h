@@ -12,6 +12,12 @@
 #include "syzygy/syzygy.h"
 #include "version/version.h"
 
+#ifdef TUNING
+#include "tuner/engine_tuner.h"
+
+#include "meltune/uci.h"
+#endif
+
 #include <iostream>
 #include <string_view>
 #include <thread>
@@ -86,6 +92,8 @@ private:
             return handleSpsa();
         } else if (command == "version") {
             return handleVersion();
+        } else if (command == "meltune") {
+            return handleMeltune(input);
         } else if (command == "quit" || command == "exit") {
             return handleQuit();
         } else {
@@ -355,6 +363,17 @@ private:
         }
 
         return true;
+    }
+
+    /* tuning builds trace books for 'meltune tune --engine' - see meltune/uci.h */
+    static bool handleMeltune([[maybe_unused]] std::string_view input)
+    {
+#ifdef TUNING
+        return meltune::handleUciCommand(input, tuner::engineTuner());
+#else
+        fmt::println("meltune error the engine is not a tuning build (meson setup -Dtuning=true)");
+        return true;
+#endif
     }
 
     static bool handleSpsa()

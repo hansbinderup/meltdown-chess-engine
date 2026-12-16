@@ -53,6 +53,11 @@ endif
 if get_option('tuning') == true
   add_project_arguments('-DTUNING', '-DMELTUNE_TRACING', language : 'cpp')
   subdir('tuner')
+
+  # the engine with tracing - 'meltune tune --engine' traces and tunes through it
+  meltdown = executable('meltdown-chess-engine', 'src/main.cpp',
+    include_directories: 'tuner/src',
+    dependencies: [meltdown_dep, threads_dep])
 else
   meltdown = executable('meltdown-chess-engine', 'src/main.cpp',
     install : true,
