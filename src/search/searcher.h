@@ -79,6 +79,7 @@ public:
 
         m_stack.front().board = board;
         m_stack.front().excludedMove = movegen::nullMove();
+        m_stack.front().doubleExtensions = 0;
         m_rootDepth = depth;
         m_prevBestMove = prevBestMove;
         m_rootBestMove = movegen::nullMove();
@@ -173,6 +174,7 @@ public:
         core::getAllMoves<movegen::MovePseudoLegal>(board, moves);
 
         m_stack.front().excludedMove = movegen::nullMove();
+        m_stack.front().doubleExtensions = 0;
         m_rootDepth = depth;
         const Score score = negamax<true, true>(depth, board);
 
@@ -432,13 +434,25 @@ public:
                         return s_minScore;
 
                     if (singularScore < singularBeta) {
-                        /* no other move comes close - the tt move is singular */
+                        /* no other move comes close - the tt move is singular
+                         * extend more the further the other moves are behind, limited per line in non-PV nodes */
                         extension = 1;
+                        if (!isPv && m_stackItr->doubleExtensions < spsa::seDoubleExtensionsLimit) {
+                            if (singularScore < singularBeta - spsa::seDoubleMargin) {
+                                extension = 2;
+                            }
+                            if (move.isQuietMove() && singularScore < singularBeta - spsa::seTripleMargin) {
+                                extension = 3;
+                            }
+                        }
                     } else if (singularBeta >= beta) {
                         /* multi-cut: other moves also beat beta - expect a cutoff for this node */
                         return singularBeta;
                     } else if (ttScore >= beta) {
                         /* negative extension: the tt move is not singular and is expected to cut off anyway */
+                        extension = -2;
+                    } else if (cutNode) {
+                        /* negative extension: the tt move is not singular and a cutoff is expected from another move */
                         extension = -1;
                     }
                 }
@@ -447,6 +461,8 @@ public:
             if (!makeMove(board, move)) {
                 continue;
             }
+
+            m_stackItr->doubleExtensions = (m_stackItr - 1)->doubleExtensions + static_cast<uint8_t>(extension >= 2);
 
             /* depth of the following searches including extensions */
             const uint8_t newDepth = static_cast<uint8_t>(depth - 1 + extension);
@@ -771,6 +787,7 @@ private:
         (m_stackItr + 1)->move = movegen::nullMove();
         (m_stackItr + 2)->move = movegen::nullMove();
         (m_stackItr + 2)->excludedMove = movegen::nullMove();
+        (m_stackItr + 2)->doubleExtensions = m_stackItr->doubleExtensions;
 
         m_stackItr += 2;
         m_stackItr->board = nullMoveBoard;
@@ -894,6 +911,7 @@ private:
         Piece piece; /* the piece that made the move - only valid if move is not null */
         Score eval;
         movegen::Move excludedMove; /* move to skip in a singular extension search - null if none */
+        uint8_t doubleExtensions; /* singular extensions of more than one ply in the line so far */
     };
 
     std::array<StackInfo, s_maxSearchDepth> m_stack;
