@@ -660,6 +660,20 @@ constexpr Terms s_terms = {
         TermScore(30, 16),
         TermScore(20, -33),
     },
+    .safePawnThreats = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+    },
+    .kingThreats = {
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+        TermScore(0, 0),
+    },
     .restrictedSquares = {
         TermScore(6, 3),
     },
