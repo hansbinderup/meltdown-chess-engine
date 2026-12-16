@@ -254,6 +254,17 @@ public:
             m_stackItr->eval = fetchOrStoreEval(board, ttProbe, ttPv) + correction;
         }
 
+        /* the static evaluation tells how good the previous quiet move of the opponent was - update its history */
+        if constexpr (!isRoot) {
+            const auto& prev = *(m_stackItr - 1);
+            if (!isChecked && !isSingularSearch && !prev.move.isNull() && prev.move.isQuietMove()
+                && std::abs(prev.eval) < s_mateScore) {
+                const int32_t bonus = std::clamp<int32_t>(-(m_stackItr->eval + prev.eval) * spsa::evalDiffHistoryMult,
+                    -spsa::historyBonusMax, spsa::historyBonusMax);
+                m_searchTables.updateHistoryMoves(nextPlayer(board.player), prev.move, bonus);
+            }
+        }
+
         /* improving heuristics -> have the position improved since our last position? */
         const bool isImproving = !isChecked && m_ply >= 2 && (m_stackItr - 2)->eval < m_stackItr->eval;
 
