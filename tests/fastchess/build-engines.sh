@@ -43,6 +43,17 @@ cleanup() {
 
 trap cleanup EXIT
 
+# a name for the current checkout: the branch - or for a detached HEAD (eg. a worktree for a test)
+# a tag or a remote branch pointing at it, else the commit
+checkout_name() {
+    local name
+    name="$(git -C "$ROOT" branch --show-current)"
+    [ -n "$name" ] || name="$(git -C "$ROOT" tag --points-at HEAD | head -n1)"
+    [ -n "$name" ] || name="$(git -C "$ROOT" branch -r --points-at HEAD --format='%(refname:lstrip=3)' | grep -vx HEAD | head -n1)"
+    [ -n "$name" ] || name="$(git -C "$ROOT" rev-parse --short HEAD)"
+    echo "$name"
+}
+
 # builds or copies the version $1 to the binary $2 and describes it in $2.ref: name and commit
 prepare_engine() {
     local version="$1"
@@ -53,7 +64,7 @@ prepare_engine() {
         echo "Building [working tree]"
         build_engine "$ROOT" "$output"
         rm -rf "$ROOT/.build-fastchess"
-        name="$(git -C "$ROOT" branch --show-current || true)"
+        name="$(checkout_name)"
         commit="$(git -C "$ROOT" rev-parse --short HEAD)"
         if ! git -C "$ROOT" diff --quiet HEAD; then
             commit+=" + uncommitted changes"
