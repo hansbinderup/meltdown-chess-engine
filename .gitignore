@@ -11,3 +11,6 @@ subprojects
 # nix-direnv / nix build output
 /.direnv
 /result
+
+# meltune spsa runs (tuner/scripts/spsa.sh)
+/.spsa

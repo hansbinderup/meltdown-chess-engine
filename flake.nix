@@ -3,9 +3,14 @@
 
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
+
+    # the meltune binary (tuner/scripts) - keep it on the same version as subprojects/meltune.wrap,
+    # so 'meltune export' in the engine and the binary match. TODO: the v0.2.0 tag once it's released
+    meltune.url = "github:hansbinderup/meltune/dadc8162bde63be260833aa29ae69b6c44894971";
+    meltune.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, meltune }:
     let
       # linux only - windows builds (mingw) stay in the docker image
       systems = [ "x86_64-linux" "aarch64-linux" ];
@@ -60,6 +65,7 @@
               (sprt pkgs) # meltdown-sprt on the PATH
               pkgs.fastchess
               pkgs.jq # tests/fastchess/run-sprt.sh
+              meltune.packages.${pkgs.stdenv.hostPlatform.system}.default # tuner/scripts: meltune tune|spsa
             ];
 
             # the nix cc wrapper adds -D_FORTIFY_SOURCE which warns on -O0 debug builds

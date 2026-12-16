@@ -10,8 +10,9 @@ Special thanks to [Sam Roelants](https://github.com/sroelants) / [Simbelmyne](ht
 
 The tuner operates on the popular training data set [lichess-big3-resolved](https://archive.org/details/lichess-big3-resolved.7z), or any book in the common formats: `<fen> [<result>]`, `<fen> [<result>] <score>` (our own datagen), EPD with `c9 "1-0";` or `<fen> | <score> | <wdl>`.
 
-1. Download training data by running `tuner/scripts/download-training-data.sh`
-2. Run `tuner/scripts/run.sh` (arguments are passed on to the tuner, see `run.sh --help`)
+1. Enter the nix dev shell (`nix develop`), which provides the `meltune` binary
+2. Download training data by running `tuner/scripts/download-training-data.sh`
+3. Run `tuner/scripts/run.sh` (arguments are passed on to `meltune tune`, see `meltune --help`)
 
 The tuner will run from a baseline of 0 meaning that an absolute clean tuning will be performed.
 This is done to avoid potential pitfalls where the training might get overly fitted / stuck on a certain evaluation parameters that might turn out to be destructive.
@@ -35,14 +36,17 @@ meltdown-tuner info [book|data.mlt]        data set summary, trace check and fit
 
 `--output FILE` writes the tuned terms somewhere else than `src/evaluation/generated/tuned_terms.h`.
 
-The engine of a tuning build can also be tuned through directly with the `meltune` binary. It answers `meltune export` in its UCI loop (`src/interface/uci_handler.h`), which traces the book and hands meltune the format of `tuned_terms.h` and Meltdown's defaults:
+`tuner/scripts/run.sh` tunes through the engine of a tuning build with the `meltune` binary from the dev shell. The engine answers `meltune export` in its UCI loop (`src/interface/uci_handler.h`), which traces the book and hands meltune the format of `tuned_terms.h` and Meltdown's defaults:
 
 ```
-meson setup .build-tuning -Dtuning=true && meson compile -C .build-tuning
 meltune tune --engine .build-tuning/meltdown-chess-engine [book] [options]
 ```
 
-Both ways give the same result. The tuner itself is shared in `tuner/src/tuner/engine_tuner.h`.
+`meltdown-tuner` gives the same result. The tuner itself is shared in `tuner/src/tuner/engine_tuner.h`. The meltune version is pinned twice and must match: the flake input in `flake.nix` (the binary) and `subprojects/meltune.wrap` (the headers the engine is built with).
+
+## SPSA
+
+`tuner/scripts/spsa.sh` tunes the search parameters with `meltune spsa`. Download its opening book first with `tuner/scripts/download-spsa-book.sh`. By default it tunes the pruning parameters at 5+0.05 with resign and draw adjudication, on all threads. Options are passed on to `meltune spsa` and override the defaults (eg. `--tc 8+0.08 --iterations 2000`, or `--params FILE` for other parameters). The state and the current values are kept in `.spsa/`, so an interrupted run continues, and deleting `.spsa/` starts over.
 
 The options (optimizer, schedule, loss, K, epochs, ...) are the same as for meltune - see [meltune](https://github.com/hansbinderup/meltune). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 
