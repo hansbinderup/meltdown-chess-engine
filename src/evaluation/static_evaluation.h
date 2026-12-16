@@ -172,8 +172,11 @@ private:
         return score;
     }
 
-    /* mostly borrowed from Ethereal */
-    uint8_t computeEgScaleFactor(const BitBoard& board, TermScore score)
+public:
+    /* scale factor of the eg score - scales drawish material towards a draw
+     * the strong side is the side the eg score is in favor of
+     * mostly borrowed from Ethereal */
+    static uint8_t computeEgScaleFactor(const BitBoard& board, TermScore score)
     {
         const uint64_t pawns = board.pieces[WhitePawn] | board.pieces[BlackPawn];
         const uint64_t knights = board.pieces[WhiteKnight] | board.pieces[BlackKnight];
@@ -185,6 +188,11 @@ private:
 
         const uint64_t weakSide = score.eg() < 0 ? board.occupation[PlayerWhite] : board.occupation[PlayerBlack];
         const uint64_t strongSide = score.eg() < 0 ? board.occupation[PlayerBlack] : board.occupation[PlayerWhite];
+
+        /* each pawn for the strong side adds a bonus, but is capped at Normal
+         * → the more pawns the strong side has, the closer we treat the position as "Normal" */
+        const uint8_t defaultScale = std::min<uint8_t>(ScaleFactor::Normal,
+            ScaleFactor::BaseScale + std::popcount(pawns & strongSide) * ScaleFactor::PawnBonus);
 
         /* single color bishop scalings */
         if (std::popcount(board.pieces[WhiteBishop]) == 1
@@ -209,6 +217,11 @@ private:
             if (!(knights | rooks | queens)) {
                 return ScaleFactor::ScbBishopsOnly;
             }
+
+            /* SCB with more pieces - still drawish, but less so the more material the strong side has
+             * every piece (including pawns and the king) of the strong side adds a bonus */
+            return std::min<uint8_t>(defaultScale,
+                ScaleFactor::ScbBase + std::popcount(strongSide) * ScaleFactor::ScbPieceBonus);
         }
 
         /* lone queen vs multiple minor/rook pieces → queen is often not strong
@@ -226,6 +239,37 @@ private:
             return ScaleFactor::Draw;
         }
 
+        /* two knights can't force mate against a lone king */
+        if (std::popcount(strongSide & knights) == 2 && std::popcount(strongSide) == 3 && std::popcount(weakSide) == 1) {
+            return ScaleFactor::Draw;
+        }
+
+        /* strong side has no pawns and is at most a minor piece ahead, eg. rook vs minor or rook + minor vs rook
+         * → usually hard or impossible to win */
+        if (!(strongSide & pawns)) {
+            const int strongMaterial = nonPawnMaterial(board, strongSide);
+            const int weakMaterial = nonPawnMaterial(board, weakSide);
+
+            if (strongMaterial - weakMaterial <= s_minorMaterial) {
+                return weakMaterial <= s_minorMaterial ? ScaleFactor::NoPawnsMinorLead : ScaleFactor::NoPawnsSmallLead;
+            }
+        }
+
+        /* rook endgame where the strong side is at most a pawn up and has all its pawns on one flank
+         * and the weak king is next to its own pawns → usually drawn */
+        if (!(knights | bishops | queens)
+            && std::popcount(board.pieces[WhiteRook]) == 1
+            && std::popcount(board.pieces[BlackRook]) == 1
+            && std::popcount(strongSide & pawns) - std::popcount(weakSide & pawns) <= 1
+            && static_cast<bool>(strongSide & pawns & s_queenSideMask) != static_cast<bool>(strongSide & pawns & s_kingSideMask)) {
+            const uint64_t weakKing = weakSide & (board.pieces[WhiteKing] | board.pieces[BlackKing]);
+            const uint64_t weakKingZone = movegen::getKingMoves(utils::lsbToPosition(weakKing));
+
+            if (weakKingZone & weakSide & pawns) {
+                return ScaleFactor::RookOneFlank;
+            }
+        }
+
         /* pure pawn ending (no queens, at most one minor/rook per side)
          * if the strong side leads by more than two pawns → scale toward
          * decisive win (pawn majority is usually sufficient) */
@@ -236,11 +280,25 @@ private:
             return ScaleFactor::LargePawnAdv;
         }
 
-        /* each pawn for the strong side adds a bonus, but is capped at Normal
-         * → the more pawns the strong side has, the closer we treat the position as "Normal" */
-        return std::min<uint8_t>(ScaleFactor::Normal,
-            ScaleFactor::BaseScale + std::popcount(pawns & strongSide) * ScaleFactor::PawnBonus);
+        return defaultScale;
     }
+
+private:
+    /* non pawn material of the given pieces in pawn units */
+    static inline int nonPawnMaterial(const BitBoard& board, uint64_t pieces)
+    {
+        const uint64_t minors = board.pieces[WhiteKnight] | board.pieces[BlackKnight] | board.pieces[WhiteBishop] | board.pieces[BlackBishop];
+        const uint64_t rooks = board.pieces[WhiteRook] | board.pieces[BlackRook];
+        const uint64_t queens = board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+
+        return std::popcount(pieces & minors) * s_minorMaterial
+            + std::popcount(pieces & rooks) * s_rookMaterial
+            + std::popcount(pieces & queens) * s_queenMaterial;
+    }
+
+    static constexpr int s_minorMaterial { 3 };
+    static constexpr int s_rookMaterial { 5 };
+    static constexpr int s_queenMaterial { 9 };
 
     KingPawnCache m_kpCache {};
 
