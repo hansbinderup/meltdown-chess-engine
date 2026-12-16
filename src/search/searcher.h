@@ -259,6 +259,9 @@ public:
         /* improving heuristics -> have the position improved since our last position? */
         const bool isImproving = isPositionImproving(isChecked);
 
+        /* opponent worsening -> was the opponent's last move bad for them? */
+        const bool isOpponentWorsening = isOpponentPositionWorsening(isChecked);
+
         /* max moves searched before late move pruning skips the remaining quiet moves */
         const uint64_t lmpMaxMoves = (spsa::lmpBase + depth * depth) / (2 - isImproving);
 
@@ -269,7 +272,7 @@ public:
                 /* reverse futility pruning: https://www.chessprogramming.org/Reverse_Futility_Pruning
                  * the static evaluation beats beta by a margin - assume that the search would as well */
                 if (depth <= spsa::rfpDepthLimit && !scoreIsMate(beta)
-                    && m_stackItr->eval - spsa::rfpMargin * (depth - isImproving) >= beta) {
+                    && m_stackItr->eval - spsa::rfpMargin * (depth - isImproving) + spsa::rfpWorseningMargin * isOpponentWorsening >= beta) {
                     return m_stackItr->eval;
                 }
 
@@ -884,6 +887,23 @@ private:
 
         /* no evaluation to compare with - consider the position improving */
         return true;
+    }
+
+    /* compare the static evaluation with the opponent's previous position (1 ply back)
+     * the opponent is worsening if its evaluation dropped after its last move */
+    inline bool isOpponentPositionWorsening(bool isChecked) const
+    {
+        if (isChecked || m_ply < 1) {
+            return false;
+        }
+
+        /* no evaluation to compare with after a null move or if the opponent was checked */
+        const auto& prev = *(m_stackItr - 1);
+        if (prev.move.isNull() || std::abs(prev.eval) >= s_mateScore) {
+            return false;
+        }
+
+        return m_stackItr->eval + prev.eval > 0;
     }
 
     /* fetch a potential TT move from a potential TT entry */

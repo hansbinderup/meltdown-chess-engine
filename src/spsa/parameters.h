@@ -23,6 +23,7 @@
  * For more details, see: src/spsa/README.md */
 #define TUNABLE_LIST(TUNABLE)                                       \
     TUNABLE(rfpMargin, Score, 75, 25, 150, 5)                       \
+    TUNABLE(rfpWorseningMargin, Score, 25, 0, 75, 5)                \
     TUNABLE(nmpReductionBase, uint8_t, 3, 1, 6, 1)                  \
     TUNABLE(nmpReductionDivisor, uint8_t, 3, 2, 8, 1)               \
     TUNABLE(nmpEvalDivisor, Score, 200, 100, 400, 20)               \
