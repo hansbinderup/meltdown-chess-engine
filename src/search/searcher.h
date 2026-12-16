@@ -255,7 +255,7 @@ public:
         }
 
         /* improving heuristics -> have the position improved since our last position? */
-        const bool isImproving = !isChecked && m_ply >= 2 && (m_stackItr - 2)->eval < m_stackItr->eval;
+        const bool isImproving = isPositionImproving(isChecked);
 
         /* max moves searched before late move pruning skips the remaining quiet moves */
         const uint64_t lmpMaxMoves = (spsa::lmpBase + depth * depth) / (2 - isImproving);
@@ -820,6 +820,28 @@ private:
         m_stackItr--;
         m_repetition.remove();
         m_ply--;
+    }
+
+    /* compare the static evaluation with our previous position (2 plies back)
+     * if we were checked there, its evaluation is meaningless - fall back to the position before (4 plies back) */
+    inline bool isPositionImproving(bool isChecked) const
+    {
+        if (isChecked) {
+            return false;
+        }
+
+        const auto isValidEval = [](Score eval) { return std::abs(eval) < s_mateScore; };
+
+        if (m_ply >= 2 && isValidEval((m_stackItr - 2)->eval)) {
+            return (m_stackItr - 2)->eval < m_stackItr->eval;
+        }
+
+        if (m_ply >= 4 && isValidEval((m_stackItr - 4)->eval)) {
+            return (m_stackItr - 4)->eval < m_stackItr->eval;
+        }
+
+        /* no evaluation to compare with - consider the position improving */
+        return true;
     }
 
     /* fetch a potential TT move from a potential TT entry */
