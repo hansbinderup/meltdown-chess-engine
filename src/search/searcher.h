@@ -626,19 +626,20 @@ private:
         return m_searchTables.getHistoryMove(player, move) + getContinuationScore(continuationEntries, piece, move.toPos());
     }
 
-    /* continuation history entries for the moves 1 and 2 plies back
+    /* continuation history entries for the moves 1, 2 and 4 plies back
      * entries are null if the move doesn't exist (root or null move) */
     inline ContinuationEntries getContinuationEntries()
     {
         ContinuationEntries entries {};
 
-        for (uint8_t plyOffset = 1; plyOffset <= s_continuationPlies; plyOffset++) {
+        for (uint8_t i = 0; i < s_continuationPlies; i++) {
+            const uint8_t plyOffset = s_continuationOffsets[i];
             if (m_ply < plyOffset)
                 break;
 
             const auto& prev = *(m_stackItr - plyOffset);
             if (!prev.move.isNull()) {
-                entries[plyOffset - 1] = &m_searchTables.getContinuationEntry(plyOffset, prev.piece, prev.move.toPos());
+                entries[i] = &m_searchTables.getContinuationEntry(i, prev.piece, prev.move.toPos());
             }
         }
 

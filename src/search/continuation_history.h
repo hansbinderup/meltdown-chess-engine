@@ -12,9 +12,10 @@ namespace search {
 /* history of a move given a previous move - indexed by [piece][to] of the current move */
 using PieceToHistory = std::array<std::array<int16_t, s_amountSquares>, s_amountPieces>;
 
-/* continuation entries for the previous moves (1 ply and 2 plies back)
+/* continuation entries for the previous moves (1, 2 and 4 plies back)
  * null if there's no previous move (root or null move) */
-static constexpr uint8_t s_continuationPlies { 2 };
+static constexpr auto s_continuationOffsets = std::to_array<uint8_t>({ 1, 2, 4 });
+static constexpr uint8_t s_continuationPlies { s_continuationOffsets.size() };
 using ContinuationEntries = std::array<PieceToHistory*, s_continuationPlies>;
 
 /* continuation history - indexed by [prevPiece][prevTo][piece][to]

@@ -95,10 +95,10 @@ public:
         return m_historyMoves.getNodes(move);
     }
 
-    /* continuation history entry for a previous move - plyOffset is how many plies back the move was made (1 or 2) */
-    inline PieceToHistory& getContinuationEntry(uint8_t plyOffset, Piece prevPiece, uint8_t prevTo)
+    /* continuation history entry for a previous move - index is the index of its ply offset in s_continuationOffsets */
+    inline PieceToHistory& getContinuationEntry(uint8_t index, Piece prevPiece, uint8_t prevTo)
     {
-        return m_continuationHistory[plyOffset - 1].getEntry(prevPiece, prevTo);
+        return m_continuationHistory[index].getEntry(prevPiece, prevTo);
     }
 
     inline void updateHistoryMoves(Player player, movegen::Move move, int32_t bonus)
