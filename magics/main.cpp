@@ -1,68 +1,129 @@
+/*
+ * Generates the rook and bishop magic numbers used in src/magics/hashing.h
+ *
+ * Build and run from the engine's build folder:
+ *   meson compile -C .build magics && ./.build/magics/magics
+ *
+ * The output is deterministic (fixed seed) and can be pasted directly into hashing.h
+ */
+
+#include "magics/hashing.h"
+#include "movegen/bishops.h"
+#include "movegen/rooks.h"
+
+#include <array>
+#include <bit>
 #include <cstdint>
-#include <iostream>
+#include <cstdlib>
+#include <fmt/format.h>
 #include <vector>
 
-#include "../src/movegen/bishops.h"
-#include "../src/movegen/rooks.h"
+namespace {
 
-constexpr uint64_t generate_magic_candidate()
-{
-    return (static_cast<uint64_t>(rand()) & 0xFFFF) << 48 | (static_cast<uint64_t>(rand()) & 0xFFFF) << 32 | (static_cast<uint64_t>(rand()) & 0xFFFF) << 16 | (static_cast<uint64_t>(rand()) & 0xFFFF);
-}
-
-constexpr bool test_magic(uint64_t magic, int sq, bool is_rook)
-{
-    const uint64_t mask = is_rook ? movegen::s_rooksTable[sq] : movegen::s_bishopsTable[sq];
-    const int bits = __builtin_popcountll(mask);
-    const int size = 1 << bits;
-
-    std::vector<uint64_t> used(size, 0);
-
-    for (uint64_t subset = 0;; subset = (subset - mask) & mask) {
-        int idx = (subset * magic) >> (64 - bits);
-        if (used[idx] && used[idx] != subset) {
-            return false;
-        }
-        used[idx] = subset;
-        if (!subset)
-            break;
+/* xorshift64* - seeded with "Meltdown" in ASCII */
+class Prng {
+public:
+    uint64_t next()
+    {
+        m_state ^= m_state >> 12;
+        m_state ^= m_state << 25;
+        m_state ^= m_state >> 27;
+        return m_state * 0x2545f4914f6cdd1dULL;
     }
-    return true;
-}
 
-constexpr uint64_t find_magic(int sq, bool is_rook)
+    /* magics with few set bits are much more likely to work */
+    uint64_t sparse()
+    {
+        return next() & next() & next();
+    }
+
+private:
+    uint64_t m_state = 0x4d656c74646f776eULL;
+};
+
+using AttackFunc = uint64_t (*)(int square, uint64_t occupancy);
+
+uint64_t findMagic(Prng& prng, uint64_t mask, int square, AttackFunc attacksFunc)
 {
-    for (int attempts = 0; attempts < 1'000'000; ++attempts) {
-        uint64_t magic = generate_magic_candidate() & generate_magic_candidate() & generate_magic_candidate();
-        if (test_magic(magic, sq, is_rook)) {
+    const int bits = std::popcount(mask);
+    const size_t size = 1ULL << bits;
+
+    /* enumerate every occupancy subset of the mask (carry-rippler) and its attacks */
+    std::vector<uint64_t> occupancies;
+    std::vector<uint64_t> attacks;
+    uint64_t subset = 0;
+    do {
+        occupancies.push_back(subset);
+        attacks.push_back(attacksFunc(square, subset));
+        subset = (subset - mask) & mask;
+    } while (subset);
+
+    /* 'epoch' marks which slots were written in the current attempt so the table never needs clearing */
+    std::vector<uint64_t> table(size);
+    std::vector<uint32_t> epoch(size, 0);
+
+    for (uint32_t attempt = 1; attempt < 100'000'000; ++attempt) {
+        const uint64_t magic = prng.sparse();
+
+        /* quick reject: the top byte of the product must be well populated */
+        if (std::popcount((mask * magic) & 0xff00000000000000ULL) < 6)
+            continue;
+
+        bool ok = true;
+        for (size_t i = 0; i < occupancies.size() && ok; ++i) {
+            const size_t index = (occupancies[i] * magic) >> (64 - bits);
+
+            if (epoch[index] != attempt) {
+                epoch[index] = attempt;
+                table[index] = attacks[i];
+            } else if (table[index] != attacks[i]) {
+                /* collisions are only allowed if they map to the same attacks */
+                ok = false;
+            }
+        }
+
+        if (ok)
             return magic;
-        }
     }
-    return 0; // Fallback if no magic found (should be handled in real use)
+
+    fmt::print(stderr, "failed to find magic for square {}\n", square);
+    std::exit(EXIT_FAILURE);
+}
+
+void printMagics(std::string_view name, const std::array<uint64_t, 64>& magics)
+{
+    fmt::print("// {}\nconstexpr auto s_magic = std::to_array<uint64_t>({{\n", name);
+    for (const auto magic : magics) {
+        fmt::print("    0x{:x}ULL,\n", magic);
+    }
+    fmt::print("}});\n\n");
+}
+
 }
 
 int main()
 {
-    std::vector<uint64_t> rooksMagic;
-    std::vector<uint64_t> bishopsMagic;
-    for (int sq = 0; sq < 64; ++sq) {
-        rooksMagic.push_back(find_magic(sq, true));
-        bishopsMagic.push_back(find_magic(sq, false));
+    Prng prng;
+    std::array<uint64_t, 64> rookMagics {};
+    std::array<uint64_t, 64> bishopMagics {};
+
+    for (int square = 0; square < 64; ++square) {
+        const uint64_t rookMask = movegen::s_rookMasksTable[square];
+        const uint64_t bishopMask = movegen::s_bishopMasksTable[square];
+
+        /* the masks and the shifts in hashing.h must agree */
+        if (std::popcount(rookMask) != magic::hashing::rooks::s_relevantBits[square]
+            || std::popcount(bishopMask) != magic::hashing::bishops::s_relevantBits[square]) {
+            fmt::print(stderr, "relevant bits mismatch for square {}\n", square);
+            return EXIT_FAILURE;
+        }
+
+        rookMagics[square] = findMagic(prng, rookMask, square, movegen::rookAttacksWithBlock);
+        bishopMagics[square] = findMagic(prng, bishopMask, square, movegen::bishopAttacksWithBlock);
     }
 
-    std::cout << "constexpr auto s_rooksMagic = std::to_array<uint64_t>({\n";
-    for (const auto val : rooksMagic) {
-        std::cout << std::format("0x{:016X},\n", val);
-    }
-    std::cout << ")};\n"
-              << std::endl;
+    printMagics("rooks", rookMagics);
+    printMagics("bishops", bishopMagics);
 
-    std::cout << "constexpr auto s_bishopsMagic = std::to_array<uint64_t>({\n";
-    for (const auto val : bishopsMagic) {
-        std::cout << std::format("0x{:016X},\n", val);
-    }
-    std::cout << "});\n"
-              << std::endl;
-
-    return 0;
+    return EXIT_SUCCESS;
 }

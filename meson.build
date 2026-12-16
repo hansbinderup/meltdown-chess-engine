@@ -68,6 +68,8 @@ else
   if get_option('unit-tests')
     subdir('tests')
   endif
+
+  subdir('magics')
 endif
 
 
