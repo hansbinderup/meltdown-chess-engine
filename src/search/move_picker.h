@@ -267,10 +267,13 @@ private:
     void generateNoisyScores(const BitBoard& board)
     {
         for (uint16_t i = 0; i < m_noisyEnd; i++) {
+            /* captures with a strong history are tried as good captures even if they lose a bit of material */
             if (m_moves[i].isCapture()) {
-                m_scores[i] = evaluation::SeeSwap::getCaptureScore(board, m_moves[i]);
+                m_scores[i] = evaluation::SeeSwap::getCaptureScore(board, m_moves[i])
+                    + m_searchTables.getCaptureHistory(board, m_moves[i]) / spsa::captHistOrderDivisor;
             } else if (m_moves[i].promotionType() == PromotionQueen) {
-                m_scores[i] = spsa::seeQueenValue;
+                m_scores[i] = spsa::seeQueenValue
+                    + m_searchTables.getCaptureHistory(board, m_moves[i]) / spsa::captHistOrderDivisor;
             } else if (m_moves[i].isPromotionMove()) {
                 m_scores[i] = MovePickerOffsets::BadPromotions;
             }

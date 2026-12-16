@@ -1,5 +1,6 @@
 #pragma once
 
+#include "search/capture_history.h"
 #include "search/continuation_history.h"
 #include "search/correction_history.h"
 #include "search/counter_moves.h"
@@ -15,6 +16,7 @@ public:
     {
         m_killerMoves.reset();
         m_historyMoves.reset();
+        m_captureHistory.reset();
         for (auto& continuationHistory : m_continuationHistory) {
             continuationHistory.reset();
         }
@@ -106,6 +108,19 @@ public:
         m_historyMoves.update(player, move, bonus);
     }
 
+    /* capture history score of a noisy move - the board is the position before the move */
+    inline int32_t getCaptureHistory(const BitBoard& board, movegen::Move move) const
+    {
+        const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+        return m_captureHistory.get(piece, move, CaptureHistory::capturedType(board, move));
+    }
+
+    inline void updateCaptureHistory(const BitBoard& board, movegen::Move move, int32_t bonus)
+    {
+        const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+        m_captureHistory.update(piece, move, CaptureHistory::capturedType(board, move), bonus);
+    }
+
     inline movegen::Move getCounterMove(movegen::Move prevMove) const
     {
         return m_counterMoves.get(prevMove);
@@ -131,6 +146,7 @@ private:
 
     KillerMoves m_killerMoves {};
     HistoryMoves m_historyMoves {};
+    CaptureHistory m_captureHistory {};
     std::array<ContinuationHistory, s_continuationPlies> m_continuationHistory {};
     CounterMoves m_counterMoves {};
     CorrectionHistory m_correctionHistory {};

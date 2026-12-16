@@ -353,6 +353,10 @@ public:
         /* quiet moves searched so far - penalized in history if another quiet move cuts off */
         std::array<movegen::Move, s_maxQuietsTracked> quietsSearched {};
         uint8_t quietsSearchedCount = 0;
+
+        /* noisy moves searched so far - penalized in capture history if another move cuts off */
+        std::array<movegen::Move, s_maxNoisyTracked> noisySearched {};
+        uint8_t noisySearchedCount = 0;
         const Score seeQuietMargin = spsa::seeQuietMargin * depth;
         const Score seeNoisyMargin = spsa::seeNoisyMargin * depth * depth;
 
@@ -508,6 +512,8 @@ public:
 
             if (move.isQuietMove() && quietsSearchedCount < s_maxQuietsTracked) {
                 quietsSearched[quietsSearchedCount++] = move;
+            } else if (move.isNoisyMove() && noisySearchedCount < s_maxNoisyTracked) {
+                noisySearched[noisySearchedCount++] = move;
             }
 
             if (isRoot) {
@@ -544,6 +550,7 @@ public:
                 if (move.isQuietMove()) {
                     updateQuietHistory(board, move, depth, continuationEntries, quietsSearched, quietsSearchedCount);
                 }
+                updateCaptureHistory(board, move, depth, noisySearched, noisySearchedCount);
                 if constexpr (!isRoot) {
                     const auto prevMove = (m_stackItr - 1)->move;
                     m_searchTables.updateCounterMoves(prevMove, move);
@@ -616,6 +623,24 @@ private:
         for (uint8_t i = 0; i < quietsSearchedCount; i++) {
             if (quietsSearched[i] != cutoffMove) {
                 updateMove(quietsSearched[i], -bonus);
+            }
+        }
+    }
+
+    /* reward the noisy move causing a beta cutoff and penalize the noisy moves
+     * searched before it - they are also penalized if a quiet move cuts off */
+    template<size_t size>
+    inline void updateCaptureHistory(const BitBoard& board, movegen::Move cutoffMove, uint8_t depth, const std::array<movegen::Move, size>& noisySearched, uint8_t noisySearchedCount)
+    {
+        const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
+
+        if (cutoffMove.isNoisyMove()) {
+            m_searchTables.updateCaptureHistory(board, cutoffMove, bonus);
+        }
+
+        for (uint8_t i = 0; i < noisySearchedCount; i++) {
+            if (noisySearched[i] != cutoffMove) {
+                m_searchTables.updateCaptureHistory(board, noisySearched[i], -bonus);
             }
         }
     }
@@ -874,6 +899,7 @@ private:
 
     static inline uint8_t s_numSearchers {};
     static constexpr uint8_t s_maxQuietsTracked { 64 };
+    static constexpr uint8_t s_maxNoisyTracked { 32 };
     static inline std::atomic_bool s_searchStopped { true };
 
     uint64_t m_nodes {};
