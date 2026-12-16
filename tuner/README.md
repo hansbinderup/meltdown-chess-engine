@@ -35,6 +35,15 @@ meltdown-tuner info [book|data.mlt]        data set summary, trace check and fit
 
 `--output FILE` writes the tuned terms somewhere else than `src/evaluation/generated/tuned_terms.h`.
 
+The engine of a tuning build can also be tuned through directly with the `meltune` binary. It answers `meltune export` in its UCI loop (`src/interface/uci_handler.h`), which traces the book and hands meltune the format of `tuned_terms.h` and Meltdown's defaults:
+
+```
+meson setup .build-tuning -Dtuning=true && meson compile -C .build-tuning
+meltune tune --engine .build-tuning/meltdown-chess-engine [book] [options]
+```
+
+Both ways give the same result. The tuner itself is shared in `tuner/src/tuner/engine_tuner.h`.
+
 The options (optimizer, schedule, loss, K, epochs, ...) are the same as for meltune - see [meltune](https://github.com/hansbinderup/meltune). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 
 ## How the tuner works
