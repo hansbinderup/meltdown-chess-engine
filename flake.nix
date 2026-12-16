@@ -64,7 +64,7 @@
               (datagen pkgs) # meltdown-datagen on the PATH
               (match pkgs) # meltdown-match on the PATH
               pkgs.fastchess
-              pkgs.jq # tests/fastchess/run-sprt.sh
+              pkgs.jq # tests/fastchess/run-match.sh
               meltune.packages.${pkgs.stdenv.hostPlatform.system}.default # tuner/scripts: meltune tune|spsa
             ];
 

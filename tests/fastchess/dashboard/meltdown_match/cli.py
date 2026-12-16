@@ -1,4 +1,4 @@
-"""meltdown-match: live dashboard for a fastchess match (tests/fastchess/run-sprt.sh or run-release.sh).
+"""meltdown-match: live dashboard for a fastchess match (tests/fastchess/run-match.sh).
 
 Follows a results file - by default the newest one in tests/fastchess/outputs - or reads fastchess output from stdin
 with '-'. Stop following with ctrl+c (the match keeps running)."""

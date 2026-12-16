@@ -50,7 +50,7 @@ def _fmt(value: float | None, spec: str = "{:.2f}", missing: str = "-") -> str:
 
 
 def start_time_from_name(path: Path) -> dt.datetime | None:
-    """run-sprt.sh names its files results_<ddmmyyyy-HHMMSS>.txt."""
+    """run-match.sh names its files results_<config>_<ddmmyyyy-HHMMSS>.txt."""
     match = re.search(r"(\d{8}-\d{6})", path.name)
     if not match:
         return None
@@ -64,7 +64,7 @@ class Dashboard:
     def __init__(self, state: MatchState, source: str, started: dt.datetime | None) -> None:
         self.state = state
         self.source = source
-        self.started = started  # unknown for a results file without the run-sprt.sh timestamp
+        self.started = started  # unknown for a results file without the run-match.sh timestamp
         self.ended: dt.datetime | None = None
         self.stopping = False
 
@@ -72,7 +72,7 @@ class Dashboard:
 
     @property
     def _fixed_games(self) -> bool:
-        """A match with a fixed number of games (run-release.sh) - no LLR in the reports."""
+        """A match with a fixed number of games (eg. the release configs) - no LLR in the reports."""
         last = self.state.last
         return last is not None and last.llr is None and self.state.elo0 is None
 

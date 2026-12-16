@@ -1,4 +1,4 @@
-"""Parses fastchess output (the results file written by run-sprt.sh) line by line."""
+"""Parses fastchess output (the results file written by run-match.sh) line by line."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _GAMES = re.compile(rf"^Games: (\d+), Wins: (\d+), Losses: (\d+), Draws: (\d+), 
 _PENTA = re.compile(rf"^Ptnml\(0-2\): \[(\d+), (\d+), (\d+), (\d+), (\d+)\](?:, WL/DD Ratio: {_NUMBER})?")
 _LLR = re.compile(rf"^LLR: {_NUMBER} \({_NUMBER}%\) \({_NUMBER}, {_NUMBER}\) \[{_NUMBER}, {_NUMBER}\]")
 _SPRT_DONE = re.compile(r"SPRT \(.*\) completed - (H[01]) was accepted")
-# written by run-sprt.sh / run-release.sh before the fastchess output: "Info Concurrency: 32"
+# written by run-match.sh before the fastchess output: "Info Concurrency: 32"
 _INFO = re.compile(r"^Info ([^:]+): (.*)$")
 
 
@@ -103,7 +103,7 @@ class MatchState:
             return
         if match := _MATCHUP.match(stripped):
             self._flush()
-            # results are from the first engine's view - that's the dev engine (run-sprt.sh passes it first)
+            # results are from the first engine's view - that's the dev engine (run-match.sh passes it first)
             self.dev, self.base = match.group(1), match.group(2)
             self.settings = match.group(3)
             self._pending = Report()

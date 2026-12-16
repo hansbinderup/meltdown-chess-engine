@@ -114,7 +114,7 @@ jobs:
             | .tournament.time_control = $tc
             | .sprt.elo0 = $elo0
             | .sprt.elo1 = $elo1' \
-           tests/fastchess/config.json.example > tests/fastchess/config.json
+           tests/fastchess/configs/sprt.json > tests/fastchess/config.json
 
         cat tests/fastchess/config.json
     - name: Run SPRT
@@ -126,7 +126,7 @@ jobs:
         # interrupt fastchess when the time is up - it writes the final results before exiting
         STATUS=0
         timeout --signal=INT --kill-after=120 "${MINUTES}m" \
-            env FASTCHESS="$PWD/.fastchess/fastchess" tests/fastchess/run-sprt.sh || STATUS=$?
+            env FASTCHESS="$PWD/.fastchess/fastchess" tests/fastchess/run-match.sh --config tests/fastchess/config.json || STATUS=$?
 
         # 124: stopped by timeout - not an error
         if [[ $STATUS -ne 0 && $STATUS -ne 124 ]]; then

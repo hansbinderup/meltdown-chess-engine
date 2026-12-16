@@ -2,5 +2,4 @@ outputs
 config.json
 meltdown-*
 .base-worktree
-release
-.release-worktree
+build.log
