@@ -55,7 +55,8 @@
     TUNABLE(historyBonusBase, int32_t, 50, 0, 300, 20)              \
     TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)         \
     TUNABLE(historyLmrDivisor, int32_t, 8192, 2048, 16384, 512)     \
-    TUNABLE(captHistOrderDivisor, int32_t, 64, 16, 256, 8)
+    TUNABLE(captHistOrderDivisor, int32_t, 64, 16, 256, 8)          \
+    TUNABLE(historyPruningMargin, int32_t, 2048, 512, 8192, 256)
 
 /* fixed search limits - depth cutoffs are design choices and are not tuned,
  * as SPSA struggles with small integer ranges */
@@ -67,6 +68,7 @@ constexpr inline uint8_t iirDepthLimit = 4; /* minimum depth */
 constexpr inline uint8_t lmpDepthLimit = 8;
 constexpr inline uint8_t fpDepthLimit = 8;
 constexpr inline uint8_t seeDepthLimit = 8;
+constexpr inline uint8_t historyPruningDepthLimit = 4; /* lmr depth */
 constexpr inline uint8_t lmrDepthLimit = 3; /* minimum depth */
 constexpr inline uint8_t lmrMinMoves = 2; /* moves searched before reducing */
 constexpr inline uint8_t seDepthLimit = 8; /* minimum depth */
