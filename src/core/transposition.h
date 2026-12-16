@@ -136,7 +136,7 @@ public:
         }
 
         s_tableSize = tableSizeFromMb(sizeMb);
-        s_table = static_cast<TtBucket*>(utils::alignedAlloc(alignof(TtBucket), s_tableSize * sizeof(TtBucket)));
+        s_table = static_cast<TtBucket*>(utils::alignedAllocLarge(alignof(TtBucket), s_tableSize * sizeof(TtBucket)));
 
         if (s_table == nullptr) {
             fmt::println("Could not allocate memory for hash table");
