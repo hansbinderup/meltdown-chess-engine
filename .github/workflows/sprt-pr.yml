@@ -1,7 +1,7 @@
 name: SPRT PR command
 
 # comment `/sprt` on a pull request to run an SPRT of the PR (dev) against its base branch (base)
-# options (all optional): /sprt tc=8+0.08 bounds=0,5 minutes=60
+# options (all optional): /sprt tc=8+0.08 bounds=0,3 minutes=60
 # the result is posted as a comment on the pull request
 on:
   issue_comment:
@@ -46,7 +46,7 @@ jobs:
             {
                 echo "⚠️ $1"
                 echo
-                echo 'Usage: `/sprt [tc=8+0.08] [bounds=0,5] [minutes=60]`'
+                echo 'Usage: `/sprt [tc=8+0.08] [bounds=0,3] [minutes=60]`'
             } > comment.md
             gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file comment.md
             exit 1
@@ -55,7 +55,7 @@ jobs:
         # defaults
         TIME_CONTROL="8+0.08"
         ELO0="0"
-        ELO1="5"
+        ELO1="3"
         MAX_MINUTES="60"
 
         # only the first line is the command

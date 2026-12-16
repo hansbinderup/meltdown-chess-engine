@@ -36,18 +36,19 @@ side) and the result is reported with pentanomial statistics from dev's view.
 
 The settings are taken from a config in `configs/`, chosen with `-c/--config` (default: `sprt`):
 
-| config        | games         | time control | hash   | book            |
-| :------------ | :------------ | :----------- | :----- | :-------------- |
-| `sprt`        | SPRT `[0, 5]` | `8+0.08`     | 16 MB  | `8moves_v3.pgn` |
-| `release-stc` | 1000          | `8+0.08`     | 128 MB | `Pohl.epd`      |
-| `release-ltc` | 1000          | `40+0.4`     | 128 MB | `Pohl.epd`      |
+| config        | games         | time control | hash   | book                      |
+| :------------ | :------------ | :----------- | :----- | :------------------------ |
+| `sprt`        | SPRT `[0, 3]` | `8+0.08`     | 16 MB  | `UHO_Lichess_4852_v1.epd` |
+| `release-stc` | 1000          | `8+0.08`     | 128 MB | `Pohl.epd`                |
+| `release-ltc` | 1000          | `40+0.4`     | 128 MB | `Pohl.epd`                |
 
 `--config` also takes a path to your own config. `--games`, `--tc`, `--threads`, `--hash`, `--book`
 and `--concurrency` override the config - see `run-match.sh --help`. The concurrency is `auto` in the
 configs: the number of cores divided by the threads, so the engines don't compete for cores.
 
-The Pohl book is the one OpenBench uses - it's downloaded to `tests/books/Pohl.epd` on the first run
-(`opening_book_url` in the config).
+The books are downloaded to `tests/books` on the first run (`opening_book_url` in the config): the
+unbalanced `UHO_Lichess_4852_v1.epd` from the [Stockfish books](https://github.com/official-stockfish/books)
+resolves SPRTs faster, and the balanced Pohl book (the one OpenBench uses) is closer to real games.
 
 ### Dashboard
 
@@ -75,10 +76,9 @@ When the match is over the result is printed below the dashboard in a few plain 
 * `concurrency`: `auto` uses all cores - use the number of *physical* cores if they're hyperthreaded and
   leave one free if the machine is used meanwhile.
 * `time_control`: `8+0.08` (STC) for most tests - verify bigger changes at `40+0.4` (LTC).
-* `sprt`: `[0, 5]` for gainers, `[-5, 0]` for non-regression (simplifications, refactors).
-* `opening_book`: the included `8moves_v3.pgn` works, but an unbalanced book such as
-  `UHO_Lichess_4852_v1.epd` (from the [Stockfish books](https://github.com/official-stockfish/books))
-  resolves SPRT tests notably faster. EPD books are detected by their extension.
+* `sprt`: `[0, 3]` for gainers, `[-3, 0]` for non-regression (simplifications, refactors).
+* `opening_book`: EPD and PGN books are detected by their extension - the included `8moves_v3.pgn`
+  works without a download.
 
 ### GitHub Actions
 
@@ -99,7 +99,7 @@ Comment `/sprt` on a pull request to test it against its base branch - the resul
 comment on the pull request in the same format as OpenBench results. Options (all optional):
 
 ```
-/sprt tc=8+0.08 bounds=0,5 minutes=60
+/sprt tc=8+0.08 bounds=0,3 minutes=60
 ```
 
 Only users with write access can start a test and pull requests from forks are not supported.

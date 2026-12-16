@@ -28,8 +28,8 @@ on:
         required: true
         type: string
       elo1:
-        description: 'SPRT elo1 (eg. 5 for gainers, 0 for non-regression)'
-        default: '5'
+        description: 'SPRT elo1 (eg. 3 for gainers, 0 for non-regression)'
+        default: '3'
         required: true
         type: string
 
