@@ -39,11 +39,13 @@ public:
         const Score kpCorrection = getEntry<player>(board.kpHash);
         const Score materialCorrection = getEntry<player>(core::generateMaterialHash(board));
         const Score threatCorrection = getEntry<player>(threatKey);
+        const Score nonPawnCorrection = getEntry<player>(nonPawnKey<PlayerWhite>(board)) + getEntry<player>(nonPawnKey<PlayerBlack>(board));
 
         const Score correction
             = kpCorrection * spsa::pawnCorrectionWeight
             + materialCorrection * spsa::materialCorrectionWeight
-            + threatCorrection * spsa::threatCorrectionWeight;
+            + threatCorrection * spsa::threatCorrectionWeight
+            + nonPawnCorrection * spsa::nonPawnCorrectionWeight;
 
         return correction / s_grain;
     }
@@ -57,6 +59,8 @@ public:
         updateEntry<player>(board.kpHash, score, eval, depth);
         updateEntry<player>(core::generateMaterialHash(board), score, eval, depth);
         updateEntry<player>(threatKey, score, eval, depth);
+        updateEntry<player>(nonPawnKey<PlayerWhite>(board), score, eval, depth);
+        updateEntry<player>(nonPawnKey<PlayerBlack>(board), score, eval, depth);
     }
 
     inline void update(const BitBoard& board, uint8_t depth, Score score, Score eval)
@@ -69,6 +73,23 @@ public:
     }
 
 private:
+    /* key of the placement of a side's non-pawn pieces (king included) */
+    template<Player side>
+    static inline uint64_t nonPawnKey(const BitBoard& board)
+    {
+        constexpr auto pieces = side == PlayerWhite
+            ? std::to_array<Piece>({ WhiteKnight, WhiteBishop, WhiteRook, WhiteQueen, WhiteKing })
+            : std::to_array<Piece>({ BlackKnight, BlackBishop, BlackRook, BlackQueen, BlackKing });
+
+        /* seed with the side to make the keys of the two sides differ */
+        uint64_t key = side;
+        for (const auto piece : pieces) {
+            key = core::splitMixHash(key ^ board.pieces[piece]);
+        }
+
+        return key;
+    }
+
     template<Player player>
     Score getEntry(uint64_t hash) const
     {
