@@ -569,6 +569,13 @@ public:
             }
         }
 
+        /* fail low: the previous quiet move of the opponent refuted all our moves - reward it */
+        if constexpr (!isRoot) {
+            if (ttFlag == core::TtAlpha && !isSingularSearch) {
+                rewardPriorMove(nextPlayer(board.player), depth);
+            }
+        }
+
         /* update correction history only if all the following conditions are met:
          *   - the side to move is not in check  → avoids "unstable" positions
          *   - the best move is quiet            → excludes tactical/noisy positions
@@ -616,6 +623,30 @@ private:
         for (uint8_t i = 0; i < quietsSearchedCount; i++) {
             if (quietsSearched[i] != cutoffMove) {
                 updateMove(quietsSearched[i], -bonus);
+            }
+        }
+    }
+
+    /* reward the quiet move leading to the current node in the history of the player making it
+     * and in the continuation history of the moves before it */
+    inline void rewardPriorMove(Player player, uint8_t depth)
+    {
+        const auto& prev = *(m_stackItr - 1);
+        if (prev.move.isNull() || !prev.move.isQuietMove()) {
+            return;
+        }
+
+        const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
+        m_searchTables.updateHistoryMoves(player, prev.move, bonus);
+
+        for (uint8_t plyOffset = 1; plyOffset <= s_continuationPlies; plyOffset++) {
+            if (m_ply < plyOffset + 1)
+                break;
+
+            const auto& before = *(m_stackItr - 1 - plyOffset);
+            if (!before.move.isNull()) {
+                auto& entry = m_searchTables.getContinuationEntry(plyOffset, before.piece, before.move.toPos());
+                applyHistoryBonus(entry[prev.piece][prev.move.toPos()], bonus);
             }
         }
     }
