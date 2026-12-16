@@ -213,6 +213,9 @@ private:
     {
         Searcher::setSearchStopped(false);
 
+        /* new search - entries from previous searches are replaced first */
+        core::TranspositionTable::incrementAge();
+
         auto& mainSearcher = m_searchers.front();
         const auto helpers = std::span(m_searchers).subspan(1);
 

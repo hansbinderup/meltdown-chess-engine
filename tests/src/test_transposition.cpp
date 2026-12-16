@@ -128,25 +128,78 @@ TEST_CASE("Transposition Table - Collision Handling", "[TT]")
 {
     core::TranspositionTable::setSizeMb(16);
 
-    uint64_t key1 = 0x1111111111111111;
-    uint64_t key2 = key1 + TranspositionTable::s_tableSize; // Forces collision
+    /* keys this close map to the same bucket */
+    constexpr uint64_t baseKey = 0x1111111111111111;
+    REQUIRE(TranspositionTable::computeHashIndex(baseKey) == TranspositionTable::computeHashIndex(baseKey + s_ttBucketEntries));
 
-    const auto move1 = movegen::Move::create(A2, A4, false);
-    const auto move2 = movegen::Move::create(D7, D7, false);
+    const auto move = movegen::Move::create(A2, A4, false);
 
-    TranspositionTable::writeEntry(key1, 30, 0, move1, false, depth, ply, TtExact);
-    TranspositionTable::writeEntry(key2, 99, 0, move2, false, depth, ply, TtExact);
+    /* a full bucket keeps all its entries */
+    for (uint8_t i = 0; i < s_ttBucketEntries; i++) {
+        TranspositionTable::writeEntry(baseKey + i, 10 + i, 0, move, false, depth + i, ply, TtExact);
+    }
 
-    auto retrieved1 = TranspositionTable::probe(key1);
-    auto retrieved2 = TranspositionTable::probe(key2);
+    for (uint8_t i = 0; i < s_ttBucketEntries; i++) {
+        const auto retrieved = TranspositionTable::probe(baseKey + i);
+        REQUIRE(retrieved.has_value());
+        REQUIRE(retrieved->score == 10 + i);
+        REQUIRE(retrieved->depth == depth + i);
+    }
 
-    REQUIRE_FALSE(retrieved1.has_value());
+    /* one more entry replaces the shallowest one */
+    const uint64_t newKey = baseKey + s_ttBucketEntries;
+    TranspositionTable::writeEntry(newKey, 99, 0, move, false, 1, ply, TtExact);
 
-    REQUIRE(retrieved2.has_value());
-    REQUIRE(retrieved2->score == 99);
-    REQUIRE(retrieved2->move == move2);
-    REQUIRE(retrieved2->info.flag() == TtExact);
-    REQUIRE(retrieved2->info.pv() == false);
+    REQUIRE_FALSE(TranspositionTable::probe(baseKey).has_value());
+    for (uint8_t i = 1; i < s_ttBucketEntries; i++) {
+        REQUIRE(TranspositionTable::probe(baseKey + i).has_value());
+    }
+
+    const auto retrieved = TranspositionTable::probe(newKey);
+    REQUIRE(retrieved.has_value());
+    REQUIRE(retrieved->score == 99);
+    REQUIRE(retrieved->move == move);
+}
+
+TEST_CASE("Transposition Table - Aging", "[TT]")
+{
+    core::TranspositionTable::setSizeMb(16);
+
+    constexpr uint64_t baseKey = 0x2222222222222222;
+    const auto move = movegen::Move::create(A2, A4, false);
+
+    /* deep entries from an old search */
+    for (uint8_t i = 0; i < s_ttBucketEntries - 1; i++) {
+        TranspositionTable::writeEntry(baseKey + i, 0, 0, move, false, 10, ply, TtExact);
+    }
+
+    TranspositionTable::incrementAge();
+    TranspositionTable::incrementAge();
+
+    /* a shallower entry from the current search */
+    const uint64_t currentKey = baseKey + s_ttBucketEntries - 1;
+    TranspositionTable::writeEntry(currentKey, 0, 0, move, false, 2, ply, TtExact);
+
+    REQUIRE(TranspositionTable::probe(currentKey)->info.age() == TranspositionTable::s_age.load());
+
+    /* new entry should replace an old entry and not the current one */
+    const uint64_t newKey = baseKey + s_ttBucketEntries;
+    TranspositionTable::writeEntry(newKey, 0, 0, move, false, 1, ply, TtExact);
+
+    REQUIRE(TranspositionTable::probe(currentKey).has_value());
+    REQUIRE(TranspositionTable::probe(newKey).has_value());
+    REQUIRE_FALSE(TranspositionTable::probe(baseKey).has_value());
+
+    /* the same key from an old search is always updated */
+    TranspositionTable::incrementAge();
+    TranspositionTable::writeEntry(currentKey, 5, 0, move, false, 1, ply, TtExact);
+    REQUIRE(TranspositionTable::probe(currentKey)->score == 5);
+
+    /* age wraps around */
+    for (uint8_t i = 0; i < TtInfo::ageCycle(); i++) {
+        TranspositionTable::incrementAge();
+    }
+    REQUIRE(TranspositionTable::s_age.load() < TtInfo::ageCycle());
 }
 
 TEST_CASE("Transposition Table - absolute mating Scores", "[TT]")
