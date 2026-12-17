@@ -68,7 +68,12 @@ using WeightTable = std::array<TermScore, T>;
     TERM(psqtBishops, 256)              \
     TERM(psqtRooks, 256)                \
     TERM(psqtQueens, 256)               \
-    TERM(psqtKings, 64)
+    TERM(psqtKings, 64)                 \
+    TERM(theirKingPawns, 192)           \
+    TERM(theirKingKnights, 192)         \
+    TERM(theirKingBishops, 192)         \
+    TERM(theirKingRooks, 192)           \
+    TERM(theirKingQueens, 192)
 
 #define WEIGHT(name, size) \
     WeightTable<size> name;
