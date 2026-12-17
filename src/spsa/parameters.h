@@ -49,7 +49,13 @@
     TUNABLE(timeManHardFrac, uint16_t, 456, 100, 500, 20)           \
     TUNABLE(timeManNodeFracBase, uint8_t, 140, 1, 200, 10)          \
     TUNABLE(timeManNodeFracMultiplier, uint8_t, 180, 1, 200, 10)    \
-    TUNABLE(timeManScoreTrendDivisor, uint16_t, 100, 25, 400, 25)   \
+    TUNABLE(timeManTrendPrevWeight, uint16_t, 60, 0, 200, 10)       \
+    TUNABLE(timeManTrendIterWeight, uint16_t, 40, 0, 200, 10)       \
+    TUNABLE(timeManInstabilityMul, uint16_t, 100, 0, 300, 15)       \
+    TUNABLE(timeManPlyBase, uint16_t, 39, 0, 100, 5)                \
+    TUNABLE(timeManPlyMul, uint16_t, 93, 0, 200, 10)                \
+    TUNABLE(timeManLogTimeMul, uint16_t, 10, 0, 40, 3)              \
+    TUNABLE(timeManBehindMul, uint16_t, 90, 0, 150, 10)             \
     TUNABLE(seePawnValue, int32_t, 120, 50, 200, 5)                 \
     TUNABLE(seeKnightValue, int32_t, 286, 200, 500, 10)             \
     TUNABLE(seeBishopValue, int32_t, 328, 200, 500, 10)             \

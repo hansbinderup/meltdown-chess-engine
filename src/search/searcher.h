@@ -14,6 +14,7 @@
 #include "movegen/move_types.h"
 #include "syzygy/syzygy.h"
 
+#include <atomic>
 #include <memory>
 
 namespace search {
@@ -100,6 +101,13 @@ public:
         return m_rootBestScore;
     }
 
+    /* number of times the best root move changed since the last call - read by the main thread
+     * for time management, so the counter is atomic */
+    uint32_t takeBestMoveChanges()
+    {
+        return m_bestMoveChanges.exchange(0, std::memory_order_relaxed);
+    }
+
     constexpr movegen::Move getPvMove() const
     {
         return m_searchTables.getBestPvMove();
@@ -118,6 +126,7 @@ public:
         m_tbHits = 0;
         m_selDepth = 0;
         m_searchTables.resetHistoryNodes();
+        m_bestMoveChanges.store(0, std::memory_order_relaxed);
     }
 
     void reset()
@@ -557,6 +566,11 @@ public:
                 if constexpr (isRoot) {
                     m_rootBestMove = move;
                     m_rootBestScore = score;
+
+                    /* the first move is the previous best move - any later move raising alpha is a new best move */
+                    if (movesSearched > 1) {
+                        m_bestMoveChanges.fetch_add(1, std::memory_order_relaxed);
+                    }
                 }
             }
 
@@ -969,6 +983,7 @@ private:
     uint8_t m_selDepth {};
     uint8_t m_rootDepth {};
     movegen::Move m_prevBestMove {};
+    std::atomic<uint32_t> m_bestMoveChanges {};
     movegen::Move m_rootBestMove {};
     Score m_rootBestScore {};
     bool m_isPrimary { true };

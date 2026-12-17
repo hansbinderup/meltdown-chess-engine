@@ -171,6 +171,7 @@ public:
     /* full reset - clears all search tables, eg. for a new game */
     void reset()
     {
+        TimeManager::newGame();
         resetTiming(); // full reset required
         for (auto& searcher : m_searchers) {
             searcher->reset();
@@ -205,6 +206,17 @@ private:
         }
 
         return static_cast<double>(pvNodes) / totalNodes;
+    }
+
+    /* best move changes of all searchers since the last call - averaged per searcher */
+    double takeBestMoveChanges()
+    {
+        uint32_t changes {};
+        for (auto& searcher : m_searchers) {
+            changes += searcher->takeBestMoveChanges();
+        }
+
+        return static_cast<double>(changes) / m_searchers.size();
     }
 
     /* lazy smp: every searcher runs its own iterative deepening, sharing only the transposition table
@@ -340,7 +352,7 @@ private:
                         m_lastScore = score;
                         interface::printSearchInfo(m_searchers.front(), score, d, getNodes(), getTbHits());
                         m_ponderMove = searcher.getPonderMove();
-                        TimeManager::updateMoveStability(bestMove, score, pvMoveNodeFraction(bestMove));
+                        TimeManager::updateMoveStability(bestMove, score, pvMoveNodeFraction(bestMove), takeBestMoveChanges());
                     }
 
                     break;

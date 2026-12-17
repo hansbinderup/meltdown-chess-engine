@@ -6,6 +6,7 @@
 #include "parsing/fen_parser.h"
 #include "spsa/parameters.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <chrono>
@@ -270,15 +271,15 @@ TEST_CASE("TimeManager: Node fraction scales the soft limit", "[TimeManager]")
     TimeManager::start(boardFor(PlayerWhite));
 
     /* all nodes spent on the best move scales the soft limit down to nothing */
-    TimeManager::updateMoveStability(move, 0, spsa::timeManNodeFracBase / 100.0);
+    TimeManager::updateMoveStability(move, 0, spsa::timeManNodeFracBase / 100.0, 0.0);
     REQUIRE_FALSE(TimeManager::timeForAnotherSearch(2));
 
     /* a less dominant best move gives the time back */
-    TimeManager::updateMoveStability(move, 0, neutralNodeFraction());
+    TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
     REQUIRE(TimeManager::timeForAnotherSearch(2));
 
     /* the soft limit only decides if we start another depth - it never stops the search */
-    TimeManager::updateMoveStability(move, 0, spsa::timeManNodeFracBase / 100.0);
+    TimeManager::updateMoveStability(move, 0, spsa::timeManNodeFracBase / 100.0, 0.0);
     TimeManager::updateTimeout();
     REQUIRE_FALSE(TimeManager::hasTimedOut());
 }
@@ -288,66 +289,155 @@ TEST_CASE("TimeManager: Stable best move reduces the soft limit", "[TimeManager]
     const Move move = Move::create(E2, E4, false);
     const Move otherMove = Move::create(D2, D4, false);
 
-    /* soft limit is 200ms - first iteration scales it by 2.5 */
     resetTimeManager();
-    TimeManager::setMoveTime(200);
+    TimeManager::setMoveTime(1'000);
     TimeManager::start(boardFor(PlayerWhite));
-    TimeManager::updateMoveStability(move, 0, neutralNodeFraction());
 
-    std::this_thread::sleep_for(300ms);
+    TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+    const auto unstableLimit = TimeManager::scaledSoftTimeLimit(2);
 
-    /* 300ms < 2.5 * 200ms */
-    REQUIRE(TimeManager::timeForAnotherSearch(2));
-
-    /* a new best move keeps the scale */
-    TimeManager::updateMoveStability(otherMove, 0, neutralNodeFraction());
-    REQUIRE(TimeManager::timeForAnotherSearch(2));
-
-    /* 300ms > 1.2 * 200ms */
-    TimeManager::updateMoveStability(otherMove, 0, neutralNodeFraction());
-    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(2));
-
-    for (int i = 0; i < 10; i++) {
-        TimeManager::updateMoveStability(otherMove, 0, neutralNodeFraction());
+    /* every depth with the same best move lowers the limit */
+    auto previousLimit = unstableLimit;
+    for (int i = 0; i < 6; i++) {
+        TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+        const auto limit = TimeManager::scaledSoftTimeLimit(2);
+        REQUIRE(limit < previousLimit);
+        previousLimit = limit;
     }
-    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(2));
+
+    /* ...until the bottom of the table is reached */
+    TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+    REQUIRE(TimeManager::scaledSoftTimeLimit(2) == previousLimit);
+
+    /* a new best move gives the time back */
+    TimeManager::updateMoveStability(otherMove, 0, neutralNodeFraction(), 0.0);
+    REQUIRE(TimeManager::scaledSoftTimeLimit(2) == unstableLimit);
+}
+
+TEST_CASE("TimeManager: Best move changes extend the soft limit and age out", "[TimeManager]")
+{
+    const Move move = Move::create(E2, E4, false);
+
+    resetTimeManager();
+    TimeManager::setMoveTime(1'000);
+    TimeManager::start(boardFor(PlayerWhite));
+
+    /* settle the best move so only the changes affect the limit */
+    for (int i = 0; i < 10; i++) {
+        TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+    }
+    const auto stableLimit = TimeManager::scaledSoftTimeLimit(2);
+
+    /* the best move flipped back and forth during the depth but ended up the same */
+    TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 2.0);
+    const auto changedLimit = TimeManager::scaledSoftTimeLimit(2);
+    REQUIRE(changedLimit > stableLimit);
+
+    /* the changes are halved every depth */
+    TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+    const auto agedLimit = TimeManager::scaledSoftTimeLimit(2);
+    REQUIRE(agedLimit < changedLimit);
+    REQUIRE(agedLimit > stableLimit);
+
+    for (int i = 0; i < 30; i++) {
+        TimeManager::updateMoveStability(move, 0, neutralNodeFraction(), 0.0);
+    }
+    REQUIRE(TimeManager::scaledSoftTimeLimit(2).count() == Catch::Approx(stableLimit.count()));
 }
 
 TEST_CASE("TimeManager: Score trend is only used from depth 7", "[TimeManager]")
 {
-    const auto moves = std::to_array<Move>({
-        Move::create(E2, E4, false),
-        Move::create(D2, D4, false),
-        Move::create(C2, C4, false),
-        Move::create(G1, F3, false),
-    });
+    const Move move = Move::create(E2, E4, false);
 
-    const auto fullTrend = static_cast<Score>(spsa::timeManScoreTrendDivisor);
-
-    /* soft limit is 200ms - a new best move every iteration scales it by 2.5 */
     resetTimeManager();
-    TimeManager::setMoveTime(200);
+    TimeManager::newGame();
+    TimeManager::setMoveTime(1'000);
     TimeManager::start(boardFor(PlayerWhite));
 
-    /* falling score - gets the maximum extra time */
-    TimeManager::updateMoveStability(moves[0], 0, neutralNodeFraction());
-    TimeManager::updateMoveStability(moves[1], -fullTrend, neutralNodeFraction());
+    TimeManager::updateMoveStability(move, 100, neutralNodeFraction(), 0.0);
+    const auto flatLimit = TimeManager::scaledSoftTimeLimit(7);
 
-    std::this_thread::sleep_for(600ms);
+    /* falling score - more time, but only from depth 7 */
+    TimeManager::updateMoveStability(move, -100, neutralNodeFraction(), 0.0);
+    REQUIRE(TimeManager::scaledSoftTimeLimit(7) > TimeManager::scaledSoftTimeLimit(6));
 
-    /* 600ms < 2.5 * 1.5 * 200ms */
-    REQUIRE(TimeManager::timeForAnotherSearch(7));
+    /* rising score - less time */
+    TimeManager::updateMoveStability(move, 300, neutralNodeFraction(), 0.0);
+    REQUIRE(TimeManager::scaledSoftTimeLimit(7) < TimeManager::scaledSoftTimeLimit(6));
+    REQUIRE(TimeManager::scaledSoftTimeLimit(6) < flatLimit);
+}
 
-    /* 600ms > 2.5 * 200ms */
-    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(6));
+TEST_CASE("TimeManager: Score trend compares with the previous move", "[TimeManager]")
+{
+    const Move move = Move::create(E2, E4, false);
 
-    /* unchanged score - 600ms > 2.5 * 1.0 * 200ms */
-    TimeManager::updateMoveStability(moves[2], -fullTrend, neutralNodeFraction());
-    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(7));
+    const auto firstDepthLimit = [&](Score score) {
+        TimeManager::reset();
+        TimeManager::setMoveOverhead(0);
+        TimeManager::setMoveTime(1'000);
+        TimeManager::start(boardFor(PlayerWhite));
+        TimeManager::updateMoveStability(move, score, neutralNodeFraction(), 0.0);
+        return TimeManager::scaledSoftTimeLimit(7);
+    };
 
-    /* rising score - 600ms > 2.5 * 0.85 * 200ms */
-    TimeManager::updateMoveStability(moves[3], fullTrend, neutralNodeFraction());
-    REQUIRE_FALSE(TimeManager::timeForAnotherSearch(7));
+    resetTimeManager();
+    TimeManager::newGame();
+
+    /* no previous move - no trend */
+    const auto neutralLimit = firstDepthLimit(50);
+
+    /* the previous search ended at 50 - a drop to -50 is a falling score */
+    REQUIRE(firstDepthLimit(-50) > neutralLimit);
+
+    /* the previous search ended at -50 - the same score again is no trend */
+    REQUIRE(firstDepthLimit(-50) == neutralLimit);
+
+    /* a new game forgets the previous move */
+    TimeManager::newGame();
+    REQUIRE(firstDepthLimit(-500) == neutralLimit);
+}
+
+TEST_CASE("TimeManager: Base time grows with the game ply", "[TimeManager]")
+{
+    const auto hardLimitHit = [](std::string_view fen, std::chrono::milliseconds sleep) {
+        const auto board = parsing::FenParser::parse(fen);
+        REQUIRE(board.has_value());
+
+        resetTimeManager();
+        TimeManager::setWhiteTime(10'000);
+        TimeManager::start(*board);
+        std::this_thread::sleep_for(sleep);
+        TimeManager::updateTimeout();
+        return TimeManager::hasTimedOut();
+    };
+
+    /* same position - only the move counter differs
+     * hard limit = 4.56 * 4.2% * 10s * ply factor: ~1.05s on move 1, ~2.8s on move 60 */
+    const auto early = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 1";
+    const auto late = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 60";
+
+    REQUIRE(hardLimitHit(early, 1'500ms));
+    REQUIRE_FALSE(hardLimitHit(late, 1'500ms));
+}
+
+TEST_CASE("TimeManager: Less time when behind on the clock", "[TimeManager]")
+{
+    const auto hardLimitHit = [](uint64_t opponentTime) {
+        resetTimeManager();
+        TimeManager::setWhiteTime(10'000);
+        TimeManager::setBlackTime(opponentTime);
+        TimeManager::start(boardFor(PlayerWhite));
+        std::this_thread::sleep_for(800ms);
+        TimeManager::updateTimeout();
+        return TimeManager::hasTimedOut();
+    };
+
+    /* hard limit on move 1 is ~1.05s - being far behind cuts it below 800ms */
+    REQUIRE_FALSE(hardLimitHit(10'000));
+    REQUIRE(hardLimitHit(30'000));
+
+    /* being ahead gives no extra time */
+    REQUIRE_FALSE(hardLimitHit(1'000));
 }
 
 TEST_CASE("TimeManager: Soft node limit", "[TimeManager]")

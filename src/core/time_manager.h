@@ -7,12 +7,16 @@
 #include "spsa/parameters.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
 
 class TimeManager {
+    /* time manager operates in milliseconds so scale the duration for easier conversion */
+    using Duration = std::chrono::duration<double, std::milli>;
 
 public:
     static inline bool timeForAnotherSearch(uint8_t depth, uint64_t nodes = 0)
@@ -27,8 +31,14 @@ public:
         }
 
         const Duration timeSpent = std::chrono::steady_clock::now() - s_startTime;
+        return timeSpent < scaledSoftTimeLimit(depth);
+    }
 
+    /* soft limit scaled by how stable the search is - no new depth is started once it's reached */
+    static inline Duration scaledSoftTimeLimit(uint8_t depth)
+    {
         double scalingFactor = s_pvMoveStabilityFactor;
+        scalingFactor *= s_bestMoveInstabilityFactor;
         scalingFactor *= s_pvNodeScaleFactor;
 
         /* score is usually unstable in early depths - only follow the score trend when we expect
@@ -37,8 +47,7 @@ public:
             scalingFactor *= s_pvScoreTrendFactor;
         }
 
-        const auto adjustedTimeLimit = s_softTimeLimit * scalingFactor;
-        return timeSpent < adjustedTimeLimit;
+        return s_softTimeLimit * scalingFactor;
     }
 
     static inline void start(const BitBoard& board)
@@ -46,6 +55,12 @@ public:
         s_startTime = std::chrono::steady_clock::now();
         setupTimeControls(board);
         s_timedOut = false;
+    }
+
+    /* forget everything carried over from the previous moves, eg. for a new game */
+    static inline void newGame()
+    {
+        s_lastSearchScore.reset();
     }
 
     static inline void startInfinite()
@@ -107,11 +122,18 @@ public:
         s_hardNodeLimit = s_noNodeLimit;
 
         s_previousPvMove.reset();
-        s_previousPvScore.reset();
         s_pvMoveStability = 0;
         s_pvMoveStabilityFactor = 1.0;
+        s_bestMoveChanges = 0.0;
+        s_bestMoveInstabilityFactor = 1.0;
         s_pvScoreTrendFactor = 1.0;
         s_pvNodeScaleFactor = 1.0;
+
+        /* the score of the previous search is kept - it's the reference for the score trend of this search
+         * (the previous search was our previous move or the ponder search, so it's from our perspective) */
+        s_previousMoveScore = s_lastSearchScore;
+        s_iterationScoresValid = false;
+        s_iterationScoreIndex = 0;
     }
 
     static inline void setWhiteTime(uint64_t time)
@@ -149,55 +171,103 @@ public:
         s_moveOverhead = std::chrono::milliseconds(moveOverhead);
     }
 
-    /* updates move/node stability counters, the score trend and scaling factors
+    /* updates the stability factors after every finished depth
      *
-     * - if pvMove remains the same across iterations, increment move stability
-     *   -> higher move stability reduces the soft time limit
+     * - pvMove: the number of depths the best move has stayed the same
+     *   -> a stable best move reduces the soft limit
      *
-     * - if pvScore drops compared to the previous score, increase the soft time limit
-     *   -> a falling score is where extra time is needed the most, a rising score is the
-     *      safest place to save time
+     * - bestMoveChanges: how often the best root move changed during the last depth (averaged over all threads)
+     *   -> the changes are aged out by halving them every depth, so recent changes weigh the most
+     *   -> unlike the depth counter, a single late change doesn't throw away all the stability
      *
-     * - if pvNodes increases, compute a scaling factor based on the relative growth
-     *   -> larger node growth = lower scale factor = more aggressive cutoff
+     * - pvScore: compared with the score of the previous move and the score from a few depths ago
+     *   -> a falling score is where extra time is needed the most, a rising score is the safest place to save time
+     *   -> comparing with older scores smooths out the noise of a single depth
      *
-     * - a standardized stability table (from Stash) is used to compute the move scale multiplier
-     *
-     * - stores pvMove, pvScore, and pvNodes for use in the next iteration */
-    static inline void updateMoveStability(movegen::Move pvMove, Score pvScore, double nodeFraction)
+     * - nodeFraction: the share of nodes spent on the best move
+     *   -> larger share = lower scale factor = more aggressive cutoff */
+    static inline void updateMoveStability(movegen::Move pvMove, Score pvScore, double nodeFraction, double bestMoveChanges)
     {
         if (s_previousPvMove.has_value() && pvMove == *s_previousPvMove) {
-            s_pvMoveStability++;
+            s_pvMoveStability = std::min<uint8_t>(s_pvMoveStability + 1, s_pvMoveStabilityTable.size() - 1);
         } else {
             s_pvMoveStability = 0;
         }
+        s_pvMoveStabilityFactor = s_pvMoveStabilityTable[s_pvMoveStability];
 
-        if (s_previousPvScore.has_value()) {
-            /* positive when the score is falling */
-            const double scoreDrop = static_cast<int32_t>(*s_previousPvScore) - pvScore;
-            s_pvScoreTrendFactor = std::clamp(1.0 + scoreDrop / spsa::timeManScoreTrendDivisor, s_minScoreTrendFactor, s_maxScoreTrendFactor);
-        }
+        s_bestMoveChanges = s_bestMoveChanges / 2.0 + bestMoveChanges;
+        s_bestMoveInstabilityFactor = 1.0 + s_bestMoveChanges * spsa::timeManInstabilityMul / 100.0;
+
+        updateScoreTrend(pvScore);
 
         const double nodeBaseFrac = spsa::timeManNodeFracBase / 100.0 - nodeFraction;
         s_pvNodeScaleFactor = nodeBaseFrac * spsa::timeManNodeFracMultiplier / 100.0;
 
-        /* pretty much standardized table used by several engines (originally from Stash) */
-        constexpr auto pvMoveStabilityTable = std::to_array<double>({ 2.5, 1.2, 0.9, 0.8, 0.75 });
-
-        /* update scaling factor */
-        s_pvMoveStabilityFactor = pvMoveStabilityTable[std::min<uint8_t>(s_pvMoveStability, 4)];
-
         /* update for next check */
         s_previousPvMove = pvMove;
-        s_previousPvScore = pvScore;
+        s_lastSearchScore = pvScore;
     }
 
 private:
+    /* score trend: positive when the score is falling compared to the previous move and to the score
+     * of a few depths ago (the oldest entry of the iteration scores) */
+    static inline void updateScoreTrend(Score pvScore)
+    {
+        if (!s_iterationScoresValid) {
+            /* the first depth of a search - without a previous move there's no trend yet */
+            s_iterationScores.fill(s_previousMoveScore.value_or(pvScore));
+            s_iterationScoresValid = true;
+        }
+
+        const double moveDrop = s_previousMoveScore.has_value() ? static_cast<int32_t>(*s_previousMoveScore) - pvScore : 0;
+        const double iterationDrop = static_cast<int32_t>(s_iterationScores[s_iterationScoreIndex]) - pvScore;
+
+        const double trend = (moveDrop * spsa::timeManTrendPrevWeight + iterationDrop * spsa::timeManTrendIterWeight) / 10000.0;
+        s_pvScoreTrendFactor = std::clamp(1.0 + trend, s_minScoreTrendFactor, s_maxScoreTrendFactor);
+
+        s_iterationScores[s_iterationScoreIndex] = pvScore;
+        s_iterationScoreIndex = (s_iterationScoreIndex + 1) % s_iterationScores.size();
+    }
+
+    /* scales the base time by how far the game is
+     * - few moves played: many moves are still to come, so save time for later
+     * - later in the game: the moves still to come are fewer and simpler, so spend more of the clock now
+     * the factor is 1.0 around move 20 (ply 40) */
+    static inline double gamePlyFactor(const BitBoard& board)
+    {
+        const uint32_t fullMoves = std::max<uint32_t>(board.fullMoves, 1);
+        const uint32_t ply = (fullMoves - 1) * 2 + (board.player == PlayerBlack ? 1 : 0);
+
+        const double factor = (spsa::timeManPlyBase + spsa::timeManPlyMul / 10.0 * std::sqrt(ply + 3.0)) / 100.0;
+        return std::clamp(factor, s_minPlyFactor, s_maxPlyFactor);
+    }
+
+    /* more time on the clock allows a slightly larger share of it per move - 1.0 at 10 seconds */
+    static inline double timeLeftFactor(Duration timeLeft)
+    {
+        const double seconds = std::max(timeLeft.count(), 1.0) / 1000.0;
+        const double factor = 1.0 + spsa::timeManLogTimeMul / 100.0 * std::log10(seconds / 10.0);
+        return std::clamp(factor, s_minTimeLeftFactor, s_maxTimeLeftFactor);
+    }
+
+    /* use less time when we're behind on the clock - scaled by the relative time deficit */
+    static inline double clockDeficitFactor(Duration ourTime, Duration theirTime)
+    {
+        /* the opponent's clock wasn't given */
+        if (theirTime.count() <= 0) {
+            return 1.0;
+        }
+
+        const double advantage = (ourTime - theirTime).count() / (1.0 + ourTime.count() + theirTime.count());
+        return 1.0 + spsa::timeManBehindMul / 100.0 * std::min(advantage, 0.0);
+    }
+
     static inline void setupTimeControls(const BitBoard& board)
     {
         using namespace std::chrono;
 
         const auto timeInput = board.player == PlayerWhite ? s_whiteTime : s_blackTime;
+        const auto opponentTime = board.player == PlayerWhite ? s_blackTime : s_whiteTime;
         const auto timeInc = board.player == PlayerWhite ? s_whiteMoveInc : s_blackMoveInc;
         const auto timeLeft = subtractOverhead(timeInput);
 
@@ -215,10 +285,20 @@ private:
              * https://github.com/sroelants/simbelmyne/blob/main/docs/time-management.md */
 
             /* if no "movesToGo" is provided then try to estimate one using our base parameters */
-            const auto baseTime = (s_movesToGo
-                                          ? timeLeft / s_movesToGo
-                                          : timeLeft * spsa::timeManBaseFrac / 1000.0)
+            auto baseTime = (s_movesToGo
+                                    ? timeLeft / s_movesToGo
+                                    : timeLeft * spsa::timeManBaseFrac / 1000.0)
                 + timeInc * spsa::timeManIncFrac / 100.0;
+
+            /* with movesToGo the remaining moves are known - otherwise spend more as the game goes on */
+            if (!s_movesToGo) {
+                baseTime *= gamePlyFactor(board) * timeLeftFactor(timeLeft);
+            }
+
+            /* with a single move to go the opponent might already have the time of the next period */
+            if (s_movesToGo != 1) {
+                baseTime *= clockDeficitFactor(timeInput, opponentTime);
+            }
 
             const auto limitTime = duration_cast<milliseconds>(timeLeft * spsa::timeManLimitFrac / 100.0);
 
@@ -231,9 +311,6 @@ private:
             }
         }
     }
-
-    /* time manager operates in milliseconds so scale the duration for easier conversion */
-    using Duration = std::chrono::duration<double, std::milli>;
 
     /* ensure that we don't overflow when subtracting overhead */
     constexpr static inline Duration subtractOverhead(const Duration& duration)
@@ -264,19 +341,43 @@ private:
 
     /* stability storage - so we can compare with previous iteration */
     static inline std::optional<movegen::Move> s_previousPvMove;
-    static inline std::optional<Score> s_previousPvScore;
 
-    /* counters to check for how long the given parameter has been stable - higher is better */
+    /* number of depths the best move has been stable - higher is better */
     static inline uint8_t s_pvMoveStability { 0 };
 
-    /* multiplier for soft limit - adjusted based on stability */
+    /* scale per number of stable depths - milder than the classic table (2.5, 1.2, 0.9, 0.8, 0.75)
+     * as a best move change is also covered by the best move changes */
+    constexpr static inline auto s_pvMoveStabilityTable = std::to_array<double>({ 1.4, 1.15, 1.0, 0.9, 0.82, 0.77, 0.75 });
+
+    /* best move changes of all threads, halved every depth */
+    static inline double s_bestMoveChanges { 0.0 };
+
+    /* score of the latest finished depth - kept across searches, cleared for a new game */
+    static inline std::optional<Score> s_lastSearchScore;
+
+    /* score of the previous move (the previous search) - reference for the score trend */
+    static inline std::optional<Score> s_previousMoveScore;
+
+    /* scores of the latest depths - the oldest one is compared with the newest score */
+    static inline std::array<Score, 4> s_iterationScores {};
+    static inline size_t s_iterationScoreIndex { 0 };
+    static inline bool s_iterationScoresValid { false };
+
+    /* multipliers for soft limit - adjusted based on stability */
     static inline double s_pvMoveStabilityFactor { 1.0 };
+    static inline double s_bestMoveInstabilityFactor { 1.0 };
     static inline double s_pvScoreTrendFactor { 1.0 };
+    static inline double s_pvNodeScaleFactor { 1.0 };
 
     /* limits of the score trend factor */
-    constexpr static inline double s_minScoreTrendFactor { 0.85 };
-    constexpr static inline double s_maxScoreTrendFactor { 1.5 };
-    static inline double s_pvNodeScaleFactor { 1.0 };
+    constexpr static inline double s_minScoreTrendFactor { 0.8 };
+    constexpr static inline double s_maxScoreTrendFactor { 1.6 };
+
+    /* limits of the base time factors */
+    constexpr static inline double s_minPlyFactor { 0.5 };
+    constexpr static inline double s_maxPlyFactor { 1.5 };
+    constexpr static inline double s_minTimeLeftFactor { 0.7 };
+    constexpr static inline double s_maxTimeLeftFactor { 1.3 };
 
     /* allow some extra time for processing etc */
     static inline Duration s_moveOverhead { s_defaultMoveOverhead };
