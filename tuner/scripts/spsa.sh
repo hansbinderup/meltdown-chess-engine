@@ -2,11 +2,12 @@
 
 # tunes the search parameters with meltune spsa (in the nix dev shell)
 #
-#   spsa.sh [--params FILE] [meltune spsa options]
+#   spsa.sh [--new] [--params FILE] [meltune spsa options]
 #
 # without --params the pruning parameters are tuned (see PARAMS below). the state and the current values are kept
-# in .spsa/ - an interrupted run continues where it stopped, delete .spsa/ to start over. later options override
-# the defaults below, eg. spsa.sh --tc 8+0.08 --iterations 2000
+# in .spsa/ - ctrl-c pauses (the started steps are finished first) and running spsa.sh again continues with the
+# same engine and parameters, even if the code changed meanwhile. --new starts over with a fresh build. later options
+# override the defaults below, eg. spsa.sh --tc 8+0.08 --iterations 2000
 
 set -e
 
@@ -28,14 +29,27 @@ if [ ! -f "$BOOK" ]; then
     exit 1
 fi
 
+if [[ "$1" == "--new" ]]; then
+    rm -rf "$RUN_DIR"
+    shift
+fi
+
 cd "$ROOT"
-scripts/build.sh --release --spsa >/dev/null
 mkdir -p "$RUN_DIR"
-cp .build-spsa/meltdown-chess-engine "$RUN_DIR/engine"
+if [ -f "$RUN_DIR/spsa-state.txt" ] && [ -x "$RUN_DIR/engine" ]; then
+    # a paused tuning continues with the engine and parameters it started with
+    echo "continuing the tuning in $RUN_DIR (spsa.sh --new starts over)"
+else
+    scripts/build.sh --release --spsa >/dev/null
+    cp .build-spsa/meltdown-chess-engine "$RUN_DIR/engine"
+    rm -f "$RUN_DIR/params.txt"
+fi
 
 ARGS=()
 if [[ ! " $* " =~ " --params " ]]; then
-    printf 'spsa\nquit\n' | "$RUN_DIR/engine" | grep -E "$PARAMS" > "$RUN_DIR/params.txt"
+    if [ ! -f "$RUN_DIR/params.txt" ]; then
+        printf 'spsa\nquit\n' | "$RUN_DIR/engine" | grep -E "$PARAMS" > "$RUN_DIR/params.txt"
+    fi
     ARGS+=(--params "$RUN_DIR/params.txt")
 fi
 

@@ -46,7 +46,7 @@ meltune tune --engine .build-tuning/meltdown-chess-engine [book] [options]
 
 ## SPSA
 
-`tuner/scripts/spsa.sh` tunes the search parameters with `meltune spsa`. Download its opening book first with `tuner/scripts/download-spsa-book.sh`. By default it tunes the pruning parameters at 5+0.05 with resign and draw adjudication, on all threads. Options are passed on to `meltune spsa` and override the defaults (eg. `--tc 8+0.08 --iterations 2000`, or `--params FILE` for other parameters). The state and the current values are kept in `.spsa/`, so an interrupted run continues, and deleting `.spsa/` starts over.
+`tuner/scripts/spsa.sh` tunes the search parameters with `meltune spsa`. Download its opening book first with `tuner/scripts/download-spsa-book.sh`. By default it tunes the pruning parameters at 5+0.05 with resign and draw adjudication, on all threads. Options are passed on to `meltune spsa` and override the defaults (eg. `--tc 8+0.08 --iterations 2000`, or `--params FILE` for other parameters). The state and the current values are kept in `.spsa/`. `ctrl-c` pauses (the started steps are played to the end first, a second `ctrl-c` stops at once), and running `spsa.sh` again continues with the same engine and parameters, even if the code changed meanwhile - so a tuning can be spread over several days. `spsa.sh --new` starts over with a fresh build.
 
 The options (optimizer, schedule, loss, K, epochs, ...) are the same as for meltune - see [meltune](https://github.com/hansbinderup/meltune). For Meltdown K defaults to 3.0, as search margins etc. depend on the scale of the evaluation.
 
