@@ -41,7 +41,7 @@ public:
             : board.getAttackerAtSquare(fromSquare, board.player).value();
 
         /* remove our current move's piece - it's "assumed" to already have been moved to the target square */
-        uint64_t occ = (board.occupation[Both] & ~fromSquare) | toSquare;
+        uint64_t occ = (board.occupation(Both) & ~fromSquare) | toSquare;
 
         if (move.takeEnPessant()) {
             occ &= ~core::enpessantCaptureSquare(toSquare, board.player);
@@ -69,7 +69,7 @@ public:
                 break; /* no more attackers */
 
             /* illegal position if king is attacked after capturing */
-            if (utils::isKing(*piece) && ((attackers & occ & board.occupation[nextPlayer(board.player)]) != 0)) {
+            if (utils::isKing(*piece) && ((attackers & occ & board.occupation(nextPlayer(board.player))) != 0)) {
                 break;
             }
 
@@ -111,7 +111,7 @@ public:
             : board.getAttackerAtSquare(fromSquare, board.player).value();
 
         /* remove our current move's piece - it's "assumed" to already have been moved to the target square */
-        uint64_t occ = (board.occupation[Both] & ~fromSquare) | toSquare;
+        uint64_t occ = (board.occupation(Both) & ~fromSquare) | toSquare;
 
         /* we need to clear en-pessant manually as the capture square is different from the target square */
         if (move.takeEnPessant()) {
@@ -164,8 +164,8 @@ private:
             return attackers & occ;
         }
 
-        const uint64_t diagSliders = board.pieces[WhiteBishop] | board.pieces[BlackBishop] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
-        const uint64_t hvSliders = board.pieces[WhiteRook] | board.pieces[BlackRook] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+        const uint64_t diagSliders = board.pieces(Bishop) | board.pieces(Queen);
+        const uint64_t hvSliders = board.pieces(Rook) | board.pieces(Queen);
 
         attackers |= movegen::getBishopMoves(target, occ) & diagSliders;
         attackers |= movegen::getRookMoves(target, occ) & hvSliders;
@@ -176,16 +176,16 @@ private:
     constexpr static inline uint64_t getAttackers(const BitBoard& board, BoardPosition target, uint64_t occ)
     {
         /* create masks for both sides and return a mask with all attacks from both sides */
-        const uint64_t knights = board.pieces[WhiteKnight] | board.pieces[BlackKnight];
-        const uint64_t diagSliders = board.pieces[WhiteBishop] | board.pieces[BlackBishop] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
-        const uint64_t hvSliders = board.pieces[WhiteRook] | board.pieces[BlackRook] | board.pieces[WhiteQueen] | board.pieces[BlackQueen];
-        const uint64_t kings = board.pieces[WhiteKing] | board.pieces[BlackKing];
+        const uint64_t knights = board.pieces(Knight);
+        const uint64_t diagSliders = board.pieces(Bishop) | board.pieces(Queen);
+        const uint64_t hvSliders = board.pieces(Rook) | board.pieces(Queen);
+        const uint64_t kings = board.pieces(King);
 
         /* NOTE: for pawn attacks, we use White's attack patterns to compute Black's as well
          * this works because the squares White pawns attack are exactly the ones Black pawns
          * could attack *from* (i.e., the inverse perspective on the board) */
-        return (movegen::getPawnAttacksFromPos<PlayerWhite>(target) & board.pieces[BlackPawn])
-            | (movegen::getPawnAttacksFromPos<PlayerBlack>(target) & board.pieces[WhitePawn])
+        return (movegen::getPawnAttacksFromPos<PlayerWhite>(target) & board.pieces(BlackPawn))
+            | (movegen::getPawnAttacksFromPos<PlayerBlack>(target) & board.pieces(WhitePawn))
             | (movegen::getKnightMoves(target) & knights)
             | (movegen::getBishopMoves(target, occ) & diagSliders)
             | (movegen::getRookMoves(target, occ) & hvSliders)
@@ -198,7 +198,7 @@ private:
         constexpr auto pieces = player == PlayerWhite ? s_whitePieces : s_blackPieces;
 
         for (const auto piece : pieces) {
-            uint64_t subset = attackers & board.pieces[piece];
+            uint64_t subset = attackers & board.pieces(piece);
             if (subset) {
                 occ &= ~utils::lsbToSquare(subset); /* clear the piece we just found */
                 return piece;

@@ -34,7 +34,7 @@ public:
     inline Score getCorrection(const BitBoard& board) const
     {
         constexpr Player opponent = nextPlayer(player);
-        const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation[player]);
+        const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation(player));
 
         const Score kpCorrection = getEntry<player>(board.kpHash);
         const Score materialCorrection = getEntry<player>(core::generateMaterialHash(board));
@@ -54,7 +54,7 @@ public:
     inline void update(const BitBoard& board, uint8_t depth, Score score, Score eval)
     {
         constexpr Player opponent = nextPlayer(player);
-        const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation[player]);
+        const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation(player));
 
         updateEntry<player>(board.kpHash, score, eval, depth);
         updateEntry<player>(core::generateMaterialHash(board), score, eval, depth);
@@ -84,7 +84,7 @@ private:
         /* seed with the side to make the keys of the two sides differ */
         uint64_t key = side;
         for (const auto piece : pieces) {
-            key = core::splitMixHash(key ^ board.pieces[piece]);
+            key = core::splitMixHash(key ^ board.pieces(piece));
         }
 
         return key;

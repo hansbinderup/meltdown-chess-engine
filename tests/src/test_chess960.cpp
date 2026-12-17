@@ -194,7 +194,7 @@ TEST_CASE("Chess960", "[chess960]")
 
             const auto board = parse(fen);
             REQUIRE(board.castlingRights == (CastleWhiteKingSide | CastleWhiteQueenSide | CastleBlackKingSide | CastleBlackQueenSide));
-            REQUIRE(std::popcount(board.pieces[WhiteBishop] & s_lightSquares) == 1);
+            REQUIRE(std::popcount(board.pieces(WhiteBishop) & s_lightSquares) == 1);
             REQUIRE(core::countLegalMoves(board) > 0);
             REQUIRE(parsing::toFen(board) == fen);
         }

@@ -118,7 +118,7 @@ template<Player player>
 [[nodiscard]] static inline uint8_t getKingBucket(const BitBoard& board)
 {
     constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
-    const auto kingPos = utils::relativePosition<player>(utils::lsbToPosition(board.pieces[ourKing]));
+    const auto kingPos = utils::relativePosition<player>(utils::lsbToPosition(board.pieces(ourKing)));
     const int row = kingPos / 8;
     const int file = kingPos % 8;
 
@@ -139,7 +139,7 @@ template<Player player>
 [[nodiscard]] static inline uint8_t getTheirKingBucket(const BitBoard& board)
 {
     constexpr Piece theirKing = player == PlayerWhite ? BlackKing : WhiteKing;
-    const int file = utils::lsbToPosition(board.pieces[theirKing]) % 8;
+    const int file = utils::lsbToPosition(board.pieces(theirKing)) % 8;
 
     return file <= 2 ? 0 : (file <= 4 ? 1 : 2);
 }
@@ -207,7 +207,7 @@ static inline TermScore getKingShelterScore(const BitBoard& board)
     constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
     constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
 
-    const auto kingPos = utils::lsbToPosition(board.pieces[ourKing]);
+    const auto kingPos = utils::lsbToPosition(board.pieces(ourKing));
     const int kingRow = kingPos / 8;
     const int kingFile = kingPos % 8;
     const int centerFile = std::clamp(kingFile, 1, 6);
@@ -231,8 +231,8 @@ static inline TermScore getKingShelterScore(const BitBoard& board)
 
     for (int file = centerFile - 1; file <= centerFile + 1; file++) {
         const uint64_t fileMask = s_aFileMask << file;
-        const uint64_t ours = board.pieces[ourPawn] & fileMask & forwardRows;
-        const uint64_t theirs = board.pieces[theirPawn] & fileMask & forwardRows;
+        const uint64_t ours = board.pieces(ourPawn) & fileMask & forwardRows;
+        const uint64_t theirs = board.pieces(theirPawn) & fileMask & forwardRows;
 
         const BoardPosition ourPawnPos = ours ? closest(ours) : kingPos;
         const BoardPosition theirPawnPos = theirs ? closest(theirs) : kingPos;
@@ -243,7 +243,7 @@ static inline TermScore getKingShelterScore(const BitBoard& board)
         ADD_SCORE_INDEXED(kingShelter, isKingFile * 64 + file * 8 + ourDistance);
 
         /* their pawn is blocked when it stands right in front of our closest pawn */
-        const bool blocked = ours && theirs && (utils::pushForwardFromPos<player>(ourPawnPos) & board.pieces[theirPawn] & fileMask);
+        const bool blocked = ours && theirs && (utils::pushForwardFromPos<player>(ourPawnPos) & board.pieces(theirPawn) & fileMask);
         const int mirroredFile = std::min(file, 7 - file);
         ADD_SCORE_INDEXED(kingStorm, blocked * 32 + mirroredFile * 8 + theirDistance);
     }
@@ -263,11 +263,11 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
     constexpr Piece theirKing = player == PlayerWhite ? BlackKing : WhiteKing;
     constexpr Player opponent = nextPlayer(player);
 
-    const uint64_t ourPawns = board.pieces[ourPawn];
-    const uint64_t theirPawns = board.pieces[theirPawn];
+    const uint64_t ourPawns = board.pieces(ourPawn);
+    const uint64_t theirPawns = board.pieces(theirPawn);
 
-    const auto ourKingPos = utils::lsbToPosition(board.pieces[ourKing]);
-    const auto theirKingPos = utils::lsbToPosition(board.pieces[theirKing]);
+    const auto ourKingPos = utils::lsbToPosition(board.pieces(ourKing));
+    const auto theirKingPos = utils::lsbToPosition(board.pieces(theirKing));
 
     /* add psqt king score here as it's the only static king score */
     ADD_SCORE_INDEXED(psqtKings, utils::relativePosition<player>(ourKingPos));
@@ -370,13 +370,13 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
     constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
 
-    const uint64_t knights = board.pieces[ourKnight];
+    const uint64_t knights = board.pieces(ourKnight);
 
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
-    const uint64_t ourPawns = board.pieces[ourPawn];
-    const uint64_t theirPawns = board.pieces[theirPawn];
+    const uint64_t ourPawns = board.pieces(ourPawn);
+    const uint64_t theirPawns = board.pieces(theirPawn);
     const uint64_t pawnDefends = ctx.pawnAttacks[player];
 
     /* apply bonus when sheltered behind one of our pawns */
@@ -387,7 +387,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
     utils::bitIterate(knights, [&](BoardPosition pos) {
         const uint64_t attacks = movegen::getKnightMoves(pos);
-        const uint64_t moves = attacks & ~board.occupation[player];
+        const uint64_t moves = attacks & ~board.occupation(player);
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Knight);
@@ -420,13 +420,13 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
     constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
 
-    const uint64_t bishops = board.pieces[ourBishops];
+    const uint64_t bishops = board.pieces(ourBishops);
 
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
-    const uint64_t ourPawns = board.pieces[ourPawn];
-    const uint64_t theirPawns = board.pieces[theirPawn];
+    const uint64_t ourPawns = board.pieces(ourPawn);
+    const uint64_t theirPawns = board.pieces(theirPawn);
     const uint64_t pawnDefends = ctx.pawnAttacks[player];
 
     /* apply bonus when sheltered behind one of our pawns */
@@ -443,8 +443,8 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     const uint8_t kingBucket = getKingBucket<player>(board);
     const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
     utils::bitIterate(bishops, [&](BoardPosition pos) {
-        const uint64_t attacks = movegen::getBishopMoves(pos, board.occupation[Both]);
-        const uint64_t moves = attacks & ~board.occupation[player];
+        const uint64_t attacks = movegen::getBishopMoves(pos, board.occupation(Both));
+        const uint64_t moves = attacks & ~board.occupation(player);
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Bishop);
@@ -490,10 +490,10 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     constexpr uint64_t row7Mask = player == PlayerWhite ? s_row7Mask : s_row2Mask;
     constexpr uint64_t row8Mask = player == PlayerWhite ? s_row8Mask : s_row1Mask;
 
-    const uint64_t rooks = board.pieces[ourRooks];
-    const uint64_t ourPawns = board.pieces[ourPawn];
-    const uint64_t theirPawns = board.pieces[theirPawn];
-    const uint64_t theirKings = board.pieces[theirKing];
+    const uint64_t rooks = board.pieces(ourRooks);
+    const uint64_t ourPawns = board.pieces(ourPawn);
+    const uint64_t theirPawns = board.pieces(theirPawn);
+    const uint64_t theirKings = board.pieces(theirKing);
 
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
@@ -502,8 +502,8 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
     utils::bitIterate(rooks, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
-        const uint64_t attacks = movegen::getRookMoves(pos, board.occupation[Both]);
-        const uint64_t moves = attacks & ~board.occupation[player];
+        const uint64_t attacks = movegen::getRookMoves(pos, board.occupation(Both));
+        const uint64_t moves = attacks & ~board.occupation(player);
 
         ADD_SCORE_INDEXED(pieceValues, Rook);
         ADD_SCORE_INDEXED(psqtRooks, psqtIndex<player>(kingBucket, pos));
@@ -554,9 +554,9 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
     constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
     constexpr Piece theirPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
 
-    const uint64_t queens = board.pieces[ourQueens];
-    const uint64_t ourPawns = board.pieces[ourPawn];
-    const uint64_t theirPawns = board.pieces[theirPawn];
+    const uint64_t queens = board.pieces(ourQueens);
+    const uint64_t ourPawns = board.pieces(ourPawn);
+    const uint64_t theirPawns = board.pieces(theirPawn);
 
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
@@ -565,8 +565,8 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
     const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
     utils::bitIterate(queens, [&](BoardPosition pos) {
         const uint64_t attacks
-            = movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]);
-        const uint64_t moves = attacks & ~board.occupation[player];
+            = movegen::getBishopMoves(pos, board.occupation(Both)) | movegen::getRookMoves(pos, board.occupation(Both));
+        const uint64_t moves = attacks & ~board.occupation(player);
 
         ADD_SCORE_INDEXED(pieceValues, Queen);
         ADD_SCORE_INDEXED(psqtQueens, psqtIndex<player>(kingBucket, pos));
@@ -599,16 +599,16 @@ static inline TermScore getKingScore(const BitBoard& board, TermContext& ctx)
     TermScore score(0, 0);
 
     constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
-    const uint64_t king = board.pieces[ourKing];
+    const uint64_t king = board.pieces(ourKing);
 
     utils::bitIterate(king, [&](BoardPosition pos) {
-        const uint64_t moves = movegen::getKingMoves(pos) & ~board.occupation[player];
+        const uint64_t moves = movegen::getKingMoves(pos) & ~board.occupation(player);
 
         ctx.threats[player] |= moves;
         ctx.pieceAttacks[player][King] |= moves;
 
         /* virtual mobility - replace king with queen to see potential attacks for sliding pieces */
-        const uint64_t virtualMoves = (ctx.kingDiagonals[player] | ctx.kingLines[player]) & ~board.occupation[player];
+        const uint64_t virtualMoves = (ctx.kingDiagonals[player] | ctx.kingLines[player]) & ~board.occupation(player);
         const int virtualMovesCount = std::popcount(virtualMoves);
         ADD_SCORE_INDEXED(kingVirtualMobilityScore, virtualMovesCount);
     });
@@ -629,11 +629,11 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
     /* apply score/penalty based on which of our pieces are attacking our opponent's pieces
      * the score is multiplied by the amount of attacks from given pieces towards each piece */
     for (const auto piece : opponentPieces) {
-        const int pawnCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Pawn]);
-        const int knightCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Knight]);
-        const int bishopCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Bishop]);
-        const int rookCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Rook]);
-        const int queenCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Queen]);
+        const int pawnCount = std::popcount(board.pieces(piece) & ctx.pieceAttacks[player][Pawn]);
+        const int knightCount = std::popcount(board.pieces(piece) & ctx.pieceAttacks[player][Knight]);
+        const int bishopCount = std::popcount(board.pieces(piece) & ctx.pieceAttacks[player][Bishop]);
+        const int rookCount = std::popcount(board.pieces(piece) & ctx.pieceAttacks[player][Rook]);
+        const int queenCount = std::popcount(board.pieces(piece) & ctx.pieceAttacks[player][Queen]);
 
         const auto colorlessPiece = pieceToColorlessPiece<opponent>(piece);
         ADD_SCORE_MULTI_INDEXED(pawnAttacks, pawnCount, colorlessPiece);
@@ -643,7 +643,7 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         ADD_SCORE_MULTI_INDEXED(queenAttacks, queenCount, colorlessPiece);
 
         /* hanging pieces -> pieces we attack that are not defended */
-        const int hangingCount = std::popcount(board.pieces[piece] & ctx.threats[player] & ~ctx.attacked[opponent]);
+        const int hangingCount = std::popcount(board.pieces(piece) & ctx.threats[player] & ~ctx.attacked[opponent]);
         ADD_SCORE_MULTI_INDEXED(hangingPieces, hangingCount, colorlessPiece);
     }
 
@@ -672,7 +672,7 @@ static inline TermScore getKingSafetyScore(const BitBoard& board, TermContext& c
     constexpr Piece theirPawns = player == PlayerWhite ? BlackPawn : WhitePawn;
     constexpr Piece theirQueen = player == PlayerWhite ? BlackQueen : WhiteQueen;
 
-    const bool theirQueens = board.pieces[theirQueen] != 0;
+    const bool theirQueens = board.pieces(theirQueen) != 0;
     const auto& attackers = ctx.kingZoneAttackersByPiece[opponent];
     const int attackerCount = attackers[Knight] + attackers[Bishop] + attackers[Rook] + attackers[Queen];
 
@@ -697,11 +697,11 @@ static inline TermScore getKingSafetyScore(const BitBoard& board, TermContext& c
 
     /* checks from the opponent
      * pawns can only move to an attacked square by capturing and pushes are not part of the attack mask */
-    const uint64_t occupation = board.occupation[Both];
-    const uint64_t theirPawnsPushed = utils::pushForward<opponent>(board.pieces[theirPawns]) & ~occupation;
-    const uint64_t theirPawnCaptures = ctx.pieceAttacks[opponent][Pawn] & board.occupation[player];
+    const uint64_t occupation = board.occupation(Both);
+    const uint64_t theirPawnsPushed = utils::pushForward<opponent>(board.pieces(theirPawns)) & ~occupation;
+    const uint64_t theirPawnCaptures = ctx.pieceAttacks[opponent][Pawn] & board.occupation(player);
 
-    const BoardPosition ourKingPos = utils::lsbToPosition(board.pieces[ourKing]);
+    const BoardPosition ourKingPos = utils::lsbToPosition(board.pieces(ourKing));
     const uint64_t kingPawnMoves = movegen::getPawnAttacksFromPos<player>(ourKingPos);
     const uint64_t kingKnightMoves = movegen::getKnightMoves(ourKingPos);
     const uint64_t kingBishopMoves = ctx.kingDiagonals[player];
@@ -747,14 +747,14 @@ static inline TermScore getPawnPushThreatScore(const BitBoard& board, TermContex
     constexpr uint64_t thirdRow = player == PlayerWhite ? s_row3Mask : s_row6Mask;
 
     /* all opponent's pieces with pawns excluded */
-    const uint64_t targets = board.occupation[opponent] & ~board.pieces[theirPawns];
+    const uint64_t targets = board.occupation(opponent) & ~board.pieces(theirPawns);
 
     /* squares are safe if not attacked by our opponent or if defended while it's not an opponent pawn attacking */
     const uint64_t safeMask = ~ctx.threats[opponent] | (~ctx.pieceAttacks[opponent][Pawn] & ctx.threats[player]);
 
     /* compute legal pushes */
-    const uint64_t pushes = utils::pushForward<player>(board.pieces[ourPawns]) & ~board.occupation[Both];
-    const uint64_t doublePushes = utils::pushForward<player>(pushes & thirdRow) & ~board.occupation[Both];
+    const uint64_t pushes = utils::pushForward<player>(board.pieces(ourPawns)) & ~board.occupation(Both);
+    const uint64_t doublePushes = utils::pushForward<player>(pushes & thirdRow) & ~board.occupation(Both);
     const uint64_t safePushes = (pushes | doublePushes) & safeMask;
 
     /* compute potential attacks from our safed pushed positions */
@@ -782,8 +782,8 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
     constexpr Piece theirKing = player == PlayerWhite ? BlackKing : WhiteKing;
 
     const uint64_t passedPawns = ctx.passedPawns[player];
-    const auto theirKingPos = utils::lsbToPosition(board.pieces[theirKing]);
-    const bool kingPawnsOnly = board.occupation[opponent] == (board.pieces[theirKing] | board.pieces[theirPawns]);
+    const auto theirKingPos = utils::lsbToPosition(board.pieces(theirKing));
+    const bool kingPawnsOnly = board.occupation(opponent) == (board.pieces(theirKing) | board.pieces(theirPawns));
     const bool tempo = board.player == opponent;
 
     utils::bitIterate(passedPawns, [&](BoardPosition pos) {
@@ -791,13 +791,13 @@ static inline TermScore getPassedPawnsScore(const BitBoard& board, TermContext& 
         const uint64_t pushedSquare = utils::pushForwardFromPos<player>(pos);
 
         /* if we can push the pawn without it being attacked -> apply free push bonus */
-        const bool freePush = (board.occupation[Both] & pushedSquare) == 0 && (ctx.threats[opponent] & pushedSquare) == 0;
+        const bool freePush = (board.occupation(Both) & pushedSquare) == 0 && (ctx.threats[opponent] & pushedSquare) == 0;
         if (freePush) {
             ADD_SCORE_INDEXED(freePassedPawnBonus, row);
         }
 
         /* passed pawn blocked by an opponent piece */
-        if (board.occupation[opponent] & pushedSquare) {
+        if (board.occupation(opponent) & pushedSquare) {
             ADD_SCORE_INDEXED(blockedPassedPawn, row);
         }
 
@@ -830,8 +830,8 @@ static inline TermScore getComplexityScore(const BitBoard& board, TermScore scor
 {
     TermScore complexity(0, 0);
 
-    const uint64_t pawns = board.pieces[WhitePawn] | board.pieces[BlackPawn];
-    const uint64_t pieces = board.occupation[Both] & ~pawns & ~(board.pieces[WhiteKing] | board.pieces[BlackKing]);
+    const uint64_t pawns = board.pieces(Pawn);
+    const uint64_t pieces = board.occupation(Both) & ~pawns & ~(board.pieces(King));
     const bool pawnsOnBothFlanks = (pawns & s_queenSideMask) && (pawns & s_kingSideMask);
 
     ADD_COMPLEXITY_MULTI(complexityPawns, std::popcount(pawns));

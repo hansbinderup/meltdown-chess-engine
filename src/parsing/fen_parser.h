@@ -82,7 +82,7 @@ public:
          * remove it, so the hash is equal to the same position reached by moves */
         if (board.enPessant.has_value()) {
             const Piece capturingPawn = board.player == PlayerWhite ? WhitePawn : BlackPawn;
-            if (!core::canCaptureEnpessant(nextPlayer(board.player), board.enPessant.value(), board.pieces[capturingPawn])) {
+            if (!core::canCaptureEnpessant(nextPlayer(board.player), board.enPessant.value(), board.pieces(capturingPawn))) {
                 board.enPessant.reset();
             }
         }
@@ -121,7 +121,7 @@ public:
                 const auto piece = parsing::pieceFromChar(c);
                 if (piece.has_value()) {
                     const auto pos = intToBoardPosition((row * 8) + column);
-                    board.pieces[piece.value()] |= utils::positionToSquare(pos);
+                    board.setPiece(piece.value(), pos);
                     column++;
                 } else {
                     const uint8_t skip = c - '0';
@@ -134,8 +134,6 @@ public:
         if (!(row == 0 && column == 8)) {
             return false;
         }
-
-        board.updateOccupation();
 
         board.attacks[PlayerWhite] = attackgen::getAllAttacks<PlayerWhite>(board);
         board.attacks[PlayerBlack] = attackgen::getAllAttacks<PlayerBlack>(board);
@@ -181,8 +179,8 @@ public:
             const uint64_t backRank = isWhite ? s_row1Mask : s_row8Mask;
             const uint8_t rankOffset = isWhite ? 0 : s_eightRow;
 
-            const uint64_t king = board.pieces[isWhite ? WhiteKing : BlackKing] & backRank;
-            const uint64_t rooks = board.pieces[isWhite ? WhiteRook : BlackRook] & backRank;
+            const uint64_t king = board.pieces(isWhite ? WhiteKing : BlackKing) & backRank;
+            const uint64_t rooks = board.pieces(isWhite ? WhiteRook : BlackRook) & backRank;
             if (king == 0 || rooks == 0) {
                 continue;
             }

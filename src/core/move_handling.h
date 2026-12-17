@@ -21,22 +21,22 @@ namespace core {
 
 namespace {
 
-MELTDOWN_ALWAYS_INLINE constexpr static inline void clearPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void clearPiece(BitBoard& board, BoardPosition pos, Piece type)
 {
-    piece &= ~utils::positionToSquare(pos);
-    core::hashPiece(type, pos, hash); // remove from hash
+    board.clearPiece(type, pos);
+    core::hashPiece(type, pos, board.hash); // remove from hash
 }
 
-MELTDOWN_ALWAYS_INLINE constexpr static inline void setPiece(uint64_t& piece, BoardPosition pos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void setPiece(BitBoard& board, BoardPosition pos, Piece type)
 {
-    piece |= utils::positionToSquare(pos);
-    core::hashPiece(type, pos, hash); // add to hash
+    board.setPiece(type, pos);
+    core::hashPiece(type, pos, board.hash); // add to hash
 }
 
-MELTDOWN_ALWAYS_INLINE constexpr static inline void movePiece(uint64_t& piece, BoardPosition fromPos, BoardPosition toPos, Piece type, uint64_t& hash)
+MELTDOWN_ALWAYS_INLINE constexpr static inline void movePiece(BitBoard& board, BoardPosition fromPos, BoardPosition toPos, Piece type)
 {
-    clearPiece(piece, fromPos, type, hash);
-    setPiece(piece, toPos, type, hash);
+    clearPiece(board, fromPos, type);
+    setPiece(board, toPos, type);
 }
 
 constexpr inline void updateCastlingRights(BitBoard& board, BoardPosition pos)
@@ -56,10 +56,12 @@ constexpr void performCastleMove(BitBoard& newBoard, movegen::Move move)
     const BoardPosition rookFrom = core::s_castling.rookFrom[index];
     const BoardPosition rookTo = core::s_castleRookTo[index];
 
-    /* king and rook are on separate bitboards, so the move order doesn't matter
-     * even if the king and rook squares overlap (Chess960) */
-    movePiece(newBoard.pieces[ownKing], fromPos, toPos, ownKing, newBoard.hash);
-    movePiece(newBoard.pieces[ownRook], rookFrom, rookTo, ownRook, newBoard.hash);
+    /* king and rook squares can overlap (Chess960) and share the occupation boards,
+     * so clear both pieces before setting either */
+    clearPiece(newBoard, fromPos, ownKing);
+    clearPiece(newBoard, rookFrom, ownRook);
+    setPiece(newBoard, toPos, ownKing);
+    setPiece(newBoard, rookTo, ownRook);
 
     core::hashPiece(ownKing, fromPos, newBoard.kpHash);
     core::hashPiece(ownKing, toPos, newBoard.kpHash);
@@ -73,14 +75,13 @@ constexpr void performPromotionMove(BitBoard& newBoard, movegen::Move move)
     constexpr Player opponent = nextPlayer(player);
 
     // first clear to be promoted pawn
-    uint64_t& pawns = newBoard.pieces[type];
-    clearPiece(pawns, move.fromPos(), type, newBoard.hash);
+    clearPiece(newBoard, move.fromPos(), type);
     core::hashPiece(type, move.fromPos(), newBoard.kpHash);
 
     /* clear piece that will be taken if capture */
     if (move.isCapture()) {
         if (const auto victim = newBoard.getTargetAtSquare<player>(move.toSquare())) {
-            clearPiece(newBoard.pieces[victim.value()], move.toPos(), victim.value(), newBoard.hash);
+            clearPiece(newBoard, move.toPos(), victim.value());
 
             if (utils::isPawn<opponent>(*victim)) {
                 core::hashPiece(*victim, move.toPos(), newBoard.kpHash);
@@ -94,19 +95,19 @@ constexpr void performPromotionMove(BitBoard& newBoard, movegen::Move move)
         return;
     case PromotionQueen: {
         constexpr auto type = isWhite ? WhiteQueen : BlackQueen;
-        setPiece(newBoard.pieces[type], move.toPos(), type, newBoard.hash);
+        setPiece(newBoard, move.toPos(), type);
     } break;
     case PromotionKnight: {
         constexpr auto type = isWhite ? WhiteKnight : BlackKnight;
-        setPiece(newBoard.pieces[type], move.toPos(), type, newBoard.hash);
+        setPiece(newBoard, move.toPos(), type);
     } break;
     case PromotionBishop: {
         constexpr auto type = isWhite ? WhiteBishop : BlackBishop;
-        setPiece(newBoard.pieces[type], move.toPos(), type, newBoard.hash);
+        setPiece(newBoard, move.toPos(), type);
     } break;
     case PromotionRook: {
         constexpr auto type = isWhite ? WhiteRook : BlackRook;
-        setPiece(newBoard.pieces[type], move.toPos(), type, newBoard.hash);
+        setPiece(newBoard, move.toPos(), type);
     } break;
     }
 }
@@ -140,9 +141,9 @@ constexpr void getAllMoves(const BitBoard& board, movegen::ValidMoves& moves)
 constexpr static inline bool isKingAttacked(const BitBoard& board, Player player)
 {
     if (player == PlayerWhite) {
-        return board.pieces[WhiteKing] & board.attacks[PlayerBlack];
+        return board.pieces(WhiteKing) & board.attacks[PlayerBlack];
     } else {
-        return board.pieces[BlackKing] & board.attacks[PlayerWhite];
+        return board.pieces(BlackKing) & board.attacks[PlayerWhite];
     }
 }
 
@@ -190,8 +191,8 @@ constexpr void performEnpessantMove(BitBoard& newBoard, movegen::Move move)
     const auto toPos = move.toPos();
     const auto capturePos = enpessantCapturePosition<player>(toPos);
 
-    movePiece(newBoard.pieces[ourPawn], fromPos, toPos, ourPawn, newBoard.hash);
-    clearPiece(newBoard.pieces[theirPawn], capturePos, theirPawn, newBoard.hash);
+    movePiece(newBoard, fromPos, toPos, ourPawn);
+    clearPiece(newBoard, capturePos, theirPawn);
 
     core::hashPiece(ourPawn, fromPos, newBoard.kpHash);
     core::hashPiece(ourPawn, toPos, newBoard.kpHash);
@@ -218,7 +219,7 @@ constexpr BitBoard performMove(const BitBoard& board, movegen::Move move)
     } else {
         if (move.isCapture()) {
             if (const auto victim = board.getTargetAtSquare<player>(move.toSquare())) {
-                clearPiece(newBoard.pieces[victim.value()], move.toPos(), victim.value(), newBoard.hash);
+                clearPiece(newBoard, move.toPos(), victim.value());
 
                 if (utils::isPawn<opponent>(*victim)) {
                     core::hashPiece(*victim, toPos, newBoard.kpHash);
@@ -226,7 +227,7 @@ constexpr BitBoard performMove(const BitBoard& board, movegen::Move move)
             }
         }
 
-        movePiece(newBoard.pieces[pieceType], fromPos, toPos, pieceType, newBoard.hash);
+        movePiece(newBoard, fromPos, toPos, pieceType);
 
         if (utils::isPawn<player>(pieceType) || utils::isKing<player>(pieceType)) {
             core::hashPiece(pieceType, fromPos, newBoard.kpHash);
@@ -250,13 +251,11 @@ constexpr BitBoard performMove(const BitBoard& board, movegen::Move move)
         constexpr Piece opponentPawn = player == PlayerWhite ? BlackPawn : WhitePawn;
         const auto enpessant = enpessantCapturePosition<player>(toPos);
 
-        if (canCaptureEnpessant(player, enpessant, newBoard.pieces[opponentPawn])) {
+        if (canCaptureEnpessant(player, enpessant, newBoard.pieces(opponentPawn))) {
             newBoard.enPessant = enpessant;
             hashEnpessant(enpessant, newBoard.hash);
         }
     }
-
-    newBoard.updateOccupation();
 
     newBoard.attacks[PlayerWhite] = attackgen::getAllAttacks<PlayerWhite>(newBoard);
     newBoard.attacks[PlayerBlack] = attackgen::getAllAttacks<PlayerBlack>(newBoard);

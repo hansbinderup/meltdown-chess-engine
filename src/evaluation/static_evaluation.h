@@ -30,7 +30,7 @@ inline uint8_t computeGamePhase(const BitBoard& board)
 {
     uint8_t phase = 0;
     for (const auto piece : magic_enum::enum_values<Piece>()) {
-        phase += std::popcount(board.pieces[piece]) * s_piecePhaseValues[piece];
+        phase += std::popcount(board.pieces(piece)) * s_piecePhaseValues[piece];
     }
 
     return std::min(phase, s_middleGamePhase);
@@ -114,9 +114,9 @@ public:
 private:
     TermContext prepareContext(const BitBoard& board) const
     {
-        const uint64_t occupancy = board.occupation[Both];
-        const BoardPosition whiteKingPos = utils::lsbToPosition(board.pieces[WhiteKing]);
-        const BoardPosition blackKingPos = utils::lsbToPosition(board.pieces[BlackKing]);
+        const uint64_t occupancy = board.occupation(Both);
+        const BoardPosition whiteKingPos = utils::lsbToPosition(board.pieces(WhiteKing));
+        const BoardPosition blackKingPos = utils::lsbToPosition(board.pieces(BlackKing));
 
         auto ctx = TermContext {
             .pawnAttacks { attackgen::getPawnAttacks<PlayerWhite>(board), attackgen::getPawnAttacks<PlayerBlack>(board) },
@@ -178,16 +178,16 @@ public:
      * mostly borrowed from Ethereal */
     static uint8_t computeEgScaleFactor(const BitBoard& board, TermScore score)
     {
-        const uint64_t pawns = board.pieces[WhitePawn] | board.pieces[BlackPawn];
-        const uint64_t knights = board.pieces[WhiteKnight] | board.pieces[BlackKnight];
-        const uint64_t bishops = board.pieces[WhiteBishop] | board.pieces[BlackBishop];
-        const uint64_t rooks = board.pieces[WhiteRook] | board.pieces[BlackRook];
-        const uint64_t queens = board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+        const uint64_t pawns = board.pieces(Pawn);
+        const uint64_t knights = board.pieces(Knight);
+        const uint64_t bishops = board.pieces(Bishop);
+        const uint64_t rooks = board.pieces(Rook);
+        const uint64_t queens = board.pieces(Queen);
         const uint64_t minors = knights | bishops;
         const uint64_t minorsAndRooks = minors | rooks;
 
-        const uint64_t weakSide = score.eg() < 0 ? board.occupation[PlayerWhite] : board.occupation[PlayerBlack];
-        const uint64_t strongSide = score.eg() < 0 ? board.occupation[PlayerBlack] : board.occupation[PlayerWhite];
+        const uint64_t weakSide = score.eg() < 0 ? board.occupation(PlayerWhite) : board.occupation(PlayerBlack);
+        const uint64_t strongSide = score.eg() < 0 ? board.occupation(PlayerBlack) : board.occupation(PlayerWhite);
 
         /* each pawn for the strong side adds a bonus, but is capped at Normal
          * → the more pawns the strong side has, the closer we treat the position as "Normal" */
@@ -195,21 +195,21 @@ public:
             ScaleFactor::BaseScale + std::popcount(pawns & strongSide) * ScaleFactor::PawnBonus);
 
         /* single color bishop scalings */
-        if (std::popcount(board.pieces[WhiteBishop]) == 1
-            && std::popcount(board.pieces[BlackBishop]) == 1
+        if (std::popcount(board.pieces(WhiteBishop)) == 1
+            && std::popcount(board.pieces(BlackBishop)) == 1
             && std::popcount(bishops & s_lightSquares) == 1) {
 
             /* SCB + knight endgame */
             if (!(rooks | queens)
-                && std::popcount(board.pieces[WhiteKnight]) == 1
-                && std::popcount(board.pieces[BlackKnight]) == 1) {
+                && std::popcount(board.pieces(WhiteKnight)) == 1
+                && std::popcount(board.pieces(BlackKnight)) == 1) {
                 return ScaleFactor::ScbOneKnight;
             }
 
             /* SCB + rook endgame */
             if (!(knights | queens)
-                && std::popcount(board.pieces[WhiteRook]) == 1
-                && std::popcount(board.pieces[BlackRook]) == 1) {
+                && std::popcount(board.pieces(WhiteRook)) == 1
+                && std::popcount(board.pieces(BlackRook)) == 1) {
                 return ScaleFactor::ScbOneRook;
             }
 
@@ -258,11 +258,11 @@ public:
         /* rook endgame where the strong side is at most a pawn up and has all its pawns on one flank
          * and the weak king is next to its own pawns → usually drawn */
         if (!(knights | bishops | queens)
-            && std::popcount(board.pieces[WhiteRook]) == 1
-            && std::popcount(board.pieces[BlackRook]) == 1
+            && std::popcount(board.pieces(WhiteRook)) == 1
+            && std::popcount(board.pieces(BlackRook)) == 1
             && std::popcount(strongSide & pawns) - std::popcount(weakSide & pawns) <= 1
             && static_cast<bool>(strongSide & pawns & s_queenSideMask) != static_cast<bool>(strongSide & pawns & s_kingSideMask)) {
-            const uint64_t weakKing = weakSide & (board.pieces[WhiteKing] | board.pieces[BlackKing]);
+            const uint64_t weakKing = weakSide & (board.pieces(King));
             const uint64_t weakKingZone = movegen::getKingMoves(utils::lsbToPosition(weakKing));
 
             if (weakKingZone & weakSide & pawns) {
@@ -274,8 +274,8 @@ public:
          * if the strong side leads by more than two pawns → scale toward
          * decisive win (pawn majority is usually sufficient) */
         if (!queens
-            && std::popcount(minorsAndRooks & board.occupation[PlayerWhite]) < 2
-            && std::popcount(minorsAndRooks & board.occupation[PlayerBlack]) < 2
+            && std::popcount(minorsAndRooks & board.occupation(PlayerWhite)) < 2
+            && std::popcount(minorsAndRooks & board.occupation(PlayerBlack)) < 2
             && (std::popcount(strongSide & pawns) - std::popcount(weakSide & pawns)) > 2) {
             return ScaleFactor::LargePawnAdv;
         }
@@ -287,9 +287,9 @@ private:
     /* non pawn material of the given pieces in pawn units */
     static inline int nonPawnMaterial(const BitBoard& board, uint64_t pieces)
     {
-        const uint64_t minors = board.pieces[WhiteKnight] | board.pieces[BlackKnight] | board.pieces[WhiteBishop] | board.pieces[BlackBishop];
-        const uint64_t rooks = board.pieces[WhiteRook] | board.pieces[BlackRook];
-        const uint64_t queens = board.pieces[WhiteQueen] | board.pieces[BlackQueen];
+        const uint64_t minors = board.pieces(Knight) | board.pieces(Bishop);
+        const uint64_t rooks = board.pieces(Rook);
+        const uint64_t queens = board.pieces(Queen);
 
         return std::popcount(pieces & minors) * s_minorMaterial
             + std::popcount(pieces & rooks) * s_rookMaterial
