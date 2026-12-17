@@ -1,8 +1,10 @@
 /*
  * Generates the rook and bishop magic numbers used in src/magics/hashing.h
  *
- * Build and run from the engine's build folder:
- *   meson compile -C .build magics && ./.build/magics/magics
+ * Build and run (from the repository root):
+ *   magics/scripts/build.sh && ./.build-magics/magics/magics
+ *
+ * magics/scripts/verify.sh checks that hashing.h matches the output (runs in CI)
  *
  * The output is deterministic (fixed seed) and can be pasted directly into hashing.h
  */

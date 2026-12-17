@@ -4,3 +4,4 @@ option('meltdown-version', type: 'string', value: '0.0.0-dev', description: 'Mel
 option('developer-build', type: 'boolean', value: false, description: 'Build Meltdown for development')
 option('tuning', type: 'boolean', value: false, description: 'Build Meltdown for tuning')
 option('spsa', type: 'boolean', value: false, description: 'Build Meltdown for spsa tuning')
+option('magics', type: 'boolean', value: false, description: 'Build the magic number generator')
