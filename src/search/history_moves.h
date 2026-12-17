@@ -22,24 +22,27 @@ constexpr void applyHistoryBonus(T& entry, int32_t bonus)
     entry = static_cast<T>(value + bonus - value * std::abs(bonus) / s_maxHistory);
 }
 
-/* butterfly history - indexed by [player][from][to]
+/* butterfly history - indexed by [player][from threatened][to threatened][from][to]
  * quiet moves causing a beta cutoff are rewarded and the quiet moves searched
- * before it are penalized */
+ * before it are penalized
+ *
+ * threats are the squares the opponent attacks: the same move is scored separately
+ * depending on whether it escapes an attack and whether it moves into one */
 class HistoryMoves {
 public:
-    int32_t get(Player player, movegen::Move move) const
+    int32_t get(Player player, movegen::Move move, uint64_t threats) const
     {
-        return m_historyMoves[player][move.fromPos()][move.toPos()];
+        return entry(player, move, threats);
     }
 
-    void update(Player player, movegen::Move move, int32_t bonus)
+    void update(Player player, movegen::Move move, uint64_t threats, int32_t bonus)
     {
         /* only quiet moves */
         if (move.isNoisyMove()) {
             return; // nothing to do
         }
 
-        applyHistoryBonus(m_historyMoves[player][move.fromPos()][move.toPos()], bonus);
+        applyHistoryBonus(entry(player, move, threats), bonus);
     }
 
     inline void addNodes(movegen::Move move, uint64_t nodes)
@@ -55,7 +58,11 @@ public:
     void reset()
     {
         for (auto& playerHistory : m_historyMoves) {
-            std::ranges::fill(playerHistory, HistoryMove {});
+            for (auto& fromThreatHistory : playerHistory) {
+                for (auto& toThreatHistory : fromThreatHistory) {
+                    std::ranges::fill(toThreatHistory, HistoryMove {});
+                }
+            }
         }
     }
 
@@ -65,8 +72,25 @@ public:
     }
 
 private:
+    static constexpr bool isThreatened(uint64_t threats, uint8_t pos)
+    {
+        return (threats >> pos) & 1;
+    }
+
+    constexpr int32_t& entry(Player player, movegen::Move move, uint64_t threats)
+    {
+        return m_historyMoves[player][isThreatened(threats, move.fromPos())][isThreatened(threats, move.toPos())][move.fromPos()][move.toPos()];
+    }
+
+    constexpr const int32_t& entry(Player player, movegen::Move move, uint64_t threats) const
+    {
+        return m_historyMoves[player][isThreatened(threats, move.fromPos())][isThreatened(threats, move.toPos())][move.fromPos()][move.toPos()];
+    }
+
     using HistoryMove = std::array<int32_t, s_amountSquares>;
-    std::array<std::array<HistoryMove, s_amountSquares>, magic_enum::enum_count<Player>()> m_historyMoves {};
+    using SquareHistory = std::array<HistoryMove, s_amountSquares>;
+    using ThreatHistory = std::array<std::array<SquareHistory, 2>, 2>;
+    std::array<ThreatHistory, magic_enum::enum_count<Player>()> m_historyMoves {};
 
     using HistoryNodes = std::array<uint64_t, s_amountSquares>;
     std::array<HistoryNodes, s_amountSquares> m_historyNodes {};

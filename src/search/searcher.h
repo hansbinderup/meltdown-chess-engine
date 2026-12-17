@@ -499,7 +499,7 @@ public:
                     reduction += static_cast<int8_t>(cutNode); /* reduce more when cut-node */
 
                     /* reduce less for moves that have performed well, more for those that haven't */
-                    const int32_t history = getQuietHistory(board.player, move, m_stackItr->piece, continuationEntries);
+                    const int32_t history = getQuietHistory(board, move, m_stackItr->piece, continuationEntries);
                     reduction -= static_cast<int8_t>(history / spsa::historyLmrDivisor);
 
                     /* NOTE: clamp as signed - a negative reduction must become 0, not wrap around */
@@ -627,7 +627,7 @@ private:
         const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
 
         const auto updateMove = [&](movegen::Move move, int32_t moveBonus) {
-            m_searchTables.updateHistoryMoves(board.player, move, moveBonus);
+            m_searchTables.updateHistoryMoves(board, move, moveBonus);
 
             const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
             for (auto* entry : continuationEntries) {
@@ -665,9 +665,9 @@ private:
     }
 
     /* combined history score of a quiet move - butterfly and continuation history */
-    inline int32_t getQuietHistory(Player player, movegen::Move move, Piece piece, const ContinuationEntries& continuationEntries) const
+    inline int32_t getQuietHistory(const BitBoard& board, movegen::Move move, Piece piece, const ContinuationEntries& continuationEntries) const
     {
-        return m_searchTables.getHistoryMove(player, move) + getContinuationScore(continuationEntries, piece, move.toPos());
+        return m_searchTables.getHistoryMove(board, move) + getContinuationScore(continuationEntries, piece, move.toPos());
     }
 
     /* continuation history entries for the moves 1 and 2 plies back

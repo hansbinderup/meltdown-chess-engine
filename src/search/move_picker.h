@@ -328,7 +328,7 @@ private:
                 m_scores[i] = MovePickerOffsets::CounterMove;
             } else {
                 const auto piece = board.getAttackerAtSquare<player>(m_moves[i].fromSquare()).value();
-                m_scores[i] = m_searchTables.getHistoryMove(player, m_moves[i])
+                m_scores[i] = m_searchTables.getHistoryMove(board, m_moves[i])
                     + getContinuationScore(m_continuationEntries, piece, m_moves[i].toPos());
             }
         }

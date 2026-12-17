@@ -82,9 +82,10 @@ public:
         m_killerMoves.update(move, ply);
     }
 
-    inline int32_t getHistoryMove(Player player, movegen::Move move) const
+    /* butterfly history score of a quiet move - the board is the position before the move */
+    inline int32_t getHistoryMove(const BitBoard& board, movegen::Move move) const
     {
-        return m_historyMoves.get(player, move);
+        return m_historyMoves.get(board.player, move, board.attacks[nextPlayer(board.player)]);
     }
 
     inline void addHistoryNodes(movegen::Move move, uint64_t nodes)
@@ -103,9 +104,9 @@ public:
         return m_continuationHistory[plyOffset - 1].getEntry(prevPiece, prevTo);
     }
 
-    inline void updateHistoryMoves(Player player, movegen::Move move, int32_t bonus)
+    inline void updateHistoryMoves(const BitBoard& board, movegen::Move move, int32_t bonus)
     {
-        m_historyMoves.update(player, move, bonus);
+        m_historyMoves.update(board.player, move, board.attacks[nextPlayer(board.player)], bonus);
     }
 
     /* capture history score of a noisy move - the board is the position before the move */
