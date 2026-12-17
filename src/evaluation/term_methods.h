@@ -88,6 +88,9 @@ struct TermContext {
 
     /* squares of all passed pawns -> used to compute free and protected pawns */
     std::array<uint64_t, magic_enum::enum_count<Player>()> passedPawns;
+
+    /* squares counted for the mobility of each player's pieces (see getMobilityArea) */
+    std::array<uint64_t, magic_enum::enum_count<Player>()> mobilityArea;
 };
 
 /* caps the mg king danger so the quadratic penalty fits in the 16 bits of a TermScore */
@@ -111,6 +114,24 @@ template<Player player>
 {
     const uint64_t rammed = board.pieces[WhitePawn] & utils::pushForward<PlayerBlack>(board.pieces[BlackPawn]);
     return std::min(std::popcount(rammed), 8);
+}
+
+/* mobility area -> the squares a piece's mobility is counted on
+ * excluded: squares attacked by their pawns, our king and queens, and our pawns that are blocked or not
+ * yet advanced (rank 2 and 3) - those pawns won't make room soon. Squares with our other pieces count,
+ * as a piece defending another piece is still active */
+template<Player player>
+[[nodiscard]] static inline uint64_t getMobilityArea(const BitBoard& board, uint64_t theirPawnAttacks)
+{
+    constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
+    constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
+    constexpr Piece ourQueen = player == PlayerWhite ? WhiteQueen : BlackQueen;
+    constexpr uint64_t lowRanks = player == PlayerWhite ? (s_row2Mask | s_row3Mask) : (s_row7Mask | s_row6Mask);
+
+    const uint64_t pawns = board.pieces[ourPawn];
+    const uint64_t blockedPawns = pawns & utils::pushForward<nextPlayer(player)>(board.occupation[Both]);
+
+    return ~(theirPawnAttacks | board.pieces[ourKing] | board.pieces[ourQueen] | blockedPawns | (pawns & lowRanks));
 }
 
 /* registers the attacks of a single piece in the context - used by the terms that consume ctx
@@ -330,9 +351,6 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     const uint64_t knights = board.pieces[ourKnight];
     const uint8_t closedness = getClosedness(board);
 
-    constexpr Player opponent = nextPlayer(player);
-    const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
-
     const uint64_t ourPawns = board.pieces[ourPawn];
     const uint64_t theirPawns = board.pieces[theirPawn];
     const uint64_t pawnDefends = ctx.pawnAttacks[player];
@@ -349,8 +367,8 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
         ADD_SCORE_INDEXED(pieceValues, Knight);
         ADD_SCORE_INDEXED(psqtKnights, utils::relativePosition<player>(pos));
 
-        /* update mobility score based on possible moves that are not attacked by their pawns */
-        const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
+        /* mobility -> attacked squares within the mobility area */
+        const int mobilityCount = std::popcount(attacks & ctx.mobilityArea[player]);
         ADD_SCORE_INDEXED(knightMobilityScore, mobilityCount);
         ADD_SCORE_INDEXED(knightClosedness, closedness);
 
@@ -379,7 +397,6 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     const uint64_t bishops = board.pieces[ourBishops];
 
     constexpr Player opponent = nextPlayer(player);
-    const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
     const uint64_t ourPawns = board.pieces[ourPawn];
     const uint64_t theirPawns = board.pieces[theirPawn];
@@ -404,8 +421,8 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
         ADD_SCORE_INDEXED(pieceValues, Bishop);
         ADD_SCORE_INDEXED(psqtBishops, utils::relativePosition<player>(pos));
 
-        /* update mobility score based on possible moves that are not attacked by their pawns */
-        const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
+        /* mobility -> attacked squares within the mobility area */
+        const int mobilityCount = std::popcount(attacks & ctx.mobilityArea[player]);
         ADD_SCORE_INDEXED(bishopMobilityScore, mobilityCount);
 
         /* bad bishop -> our pawns on the bishop's color that are rammed by their pawns (can't move away) */
@@ -450,7 +467,6 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     const uint64_t theirKings = board.pieces[theirKing];
 
     constexpr Player opponent = nextPlayer(player);
-    const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
     utils::bitIterate(rooks, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
@@ -460,8 +476,8 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
         ADD_SCORE_INDEXED(pieceValues, Rook);
         ADD_SCORE_INDEXED(psqtRooks, utils::relativePosition<player>(pos));
 
-        /* update mobility score based on possible moves that are not attacked by their pawns */
-        const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
+        /* mobility -> attacked squares within the mobility area */
+        const int mobilityCount = std::popcount(attacks & ctx.mobilityArea[player]);
         ADD_SCORE_INDEXED(rookMobilityScore, mobilityCount);
         ADD_SCORE_INDEXED(rookClosedness, closedness);
 
@@ -510,9 +526,6 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
     const uint64_t ourPawns = board.pieces[ourPawn];
     const uint64_t theirPawns = board.pieces[theirPawn];
 
-    constexpr Player opponent = nextPlayer(player);
-    const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
-
     utils::bitIterate(queens, [&](BoardPosition pos) {
         const uint64_t attacks
             = movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]);
@@ -527,8 +540,8 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
             ADD_SCORE_INDEXED(queenFileBonus, open);
         }
 
-        /* update mobility score based on possible moves that are not attacked by their pawns */
-        const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
+        /* mobility -> attacked squares within the mobility area */
+        const int mobilityCount = std::popcount(attacks & ctx.mobilityArea[player]);
         ADD_SCORE_INDEXED(queenMobilityScore, mobilityCount);
 
         const uint64_t discoveredAttacks = attackgen::getDiscoveredAttacks<player>(board, pos);

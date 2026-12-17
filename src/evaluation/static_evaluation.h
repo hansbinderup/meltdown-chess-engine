@@ -131,7 +131,11 @@ private:
             .attackedTwice { 0, 0 },
             .attackedByLesser { 0, 0 },
             .passedPawns { 0, 0 },
+            .mobilityArea { 0, 0 },
         };
+
+        ctx.mobilityArea[PlayerWhite] = getMobilityArea<PlayerWhite>(board, ctx.pawnAttacks[PlayerBlack]);
+        ctx.mobilityArea[PlayerBlack] = getMobilityArea<PlayerBlack>(board, ctx.pawnAttacks[PlayerWhite]);
 
         ctx.kingZoneAttacksByPiece[PlayerWhite][Pawn] = std::popcount(ctx.kingZone[PlayerBlack] & ctx.pawnAttacks[PlayerWhite]);
         ctx.kingZoneAttacksByPiece[PlayerBlack][Pawn] = std::popcount(ctx.kingZone[PlayerWhite] & ctx.pawnAttacks[PlayerBlack]);
