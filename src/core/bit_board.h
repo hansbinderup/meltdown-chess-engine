@@ -2,6 +2,7 @@
 
 #include "core/board_defs.h"
 #include "magic_enum/magic_enum.hpp"
+#include "utils/inline.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -13,11 +14,57 @@ enum Occupation {
 };
 
 struct BitBoard {
-    constexpr void updateOccupation()
+    /* bitboard of one coloured piece, e.g. WhitePawn */
+    MELTDOWN_ALWAYS_INLINE constexpr uint64_t pieces(Piece piece) const
     {
-        occupation[White] = pieces[WhitePawn] | pieces[WhiteRook] | pieces[WhiteBishop] | pieces[WhiteKnight] | pieces[WhiteQueen] | pieces[WhiteKing];
-        occupation[Black] = pieces[BlackPawn] | pieces[BlackRook] | pieces[BlackBishop] | pieces[BlackKnight] | pieces[BlackQueen] | pieces[BlackKing];
-        occupation[Both] = occupation[White] | occupation[Black];
+        return m_boards[piece];
+    }
+
+    /* bitboard of a piece type for both colours, e.g. all pawns */
+    MELTDOWN_ALWAYS_INLINE constexpr uint64_t pieces(ColorlessPiece type) const
+    {
+        return m_boards[s_bothOffset + type];
+    }
+
+    MELTDOWN_ALWAYS_INLINE constexpr uint64_t pieces(ColorlessPiece type, Player player) const
+    {
+        return m_boards[(player * s_pieceTypes) + type];
+    }
+
+    MELTDOWN_ALWAYS_INLINE constexpr uint64_t occupation(Occupation side) const
+    {
+        return m_boards[s_occupationOffset + side];
+    }
+
+    MELTDOWN_ALWAYS_INLINE constexpr uint64_t occupation(Player player) const
+    {
+        return m_boards[s_occupationOffset + player];
+    }
+
+    /* the piece, both colours of its type and the occupation are updated together
+     * NOTE: when pieces swap squares (Chess960 castling) clear both before setting either */
+    MELTDOWN_ALWAYS_INLINE constexpr void setPiece(Piece piece, BoardPosition pos)
+    {
+        const uint64_t square = 1ULL << pos;
+        const uint8_t side = piece >= BlackPawn;
+        const uint8_t type = piece - (side * s_pieceTypes);
+
+        m_boards[piece] |= square;
+        m_boards[s_bothOffset + type] |= square;
+        m_boards[s_occupationOffset + side] |= square;
+        m_boards[s_occupationOffset + Both] |= square;
+    }
+
+    MELTDOWN_ALWAYS_INLINE constexpr void clearPiece(Piece piece, BoardPosition pos)
+    {
+        const uint64_t square = ~(1ULL << pos);
+        const uint8_t side = piece >= BlackPawn;
+        const uint8_t type = piece - (side * s_pieceTypes);
+
+        m_boards[piece] &= square;
+        m_boards[s_bothOffset + type] &= square;
+        m_boards[s_occupationOffset + side] &= square;
+        m_boards[s_occupationOffset + Both] &= square;
     }
 
     template<Player player>
@@ -25,13 +72,13 @@ struct BitBoard {
     {
         if constexpr (player == PlayerWhite) {
             for (const auto piece : s_whitePieces) {
-                if (square & pieces[piece]) {
+                if (square & pieces(piece)) {
                     return piece;
                 }
             }
         } else {
             for (const auto piece : s_blackPieces) {
-                if (square & pieces[piece]) {
+                if (square & pieces(piece)) {
                     return piece;
                 }
             }
@@ -54,13 +101,13 @@ struct BitBoard {
     {
         if constexpr (player == PlayerWhite) {
             for (const auto piece : s_blackPieces) {
-                if (square & pieces[piece]) {
+                if (square & pieces(piece)) {
                     return piece;
                 }
             }
         } else {
             for (const auto piece : s_whitePieces) {
-                if (square & pieces[piece]) {
+                if (square & pieces(piece)) {
                     return piece;
                 }
             }
@@ -80,7 +127,7 @@ struct BitBoard {
 
     constexpr bool isQuietPosition() const
     {
-        return (attacks[PlayerWhite] & occupation[PlayerBlack]) == 0 && (attacks[PlayerBlack] & occupation[PlayerWhite]) == 0;
+        return (attacks[PlayerWhite] & occupation(PlayerBlack)) == 0 && (attacks[PlayerBlack] & occupation(PlayerWhite)) == 0;
     }
 
     /* this is a very primitive way of checking for zugzwang position
@@ -89,21 +136,21 @@ struct BitBoard {
     constexpr inline bool hasZugzwangProneMaterial() const
     {
         if (player == PlayerWhite)
-            return occupation[PlayerWhite] == (pieces[WhitePawn] | pieces[WhiteKing]);
+            return occupation(PlayerWhite) == (pieces(WhitePawn) | pieces(WhiteKing));
         else
-            return occupation[PlayerBlack] == (pieces[BlackPawn] | pieces[BlackKing]);
+            return occupation(PlayerBlack) == (pieces(BlackPawn) | pieces(BlackKing));
     }
 
     inline bool hasInsufficientMaterial() const
     {
         /* cheapest check first - always sufficient material if more than 4 pieces */
-        const int totalPieces = std::popcount(occupation[Both]);
+        const int totalPieces = std::popcount(occupation(Both));
         if (totalPieces > 4) {
             return false;
         }
 
         /* if pawns or majors are on the board, there is always sufficient material */
-        const uint64_t majorsOrPawns = pieces[WhitePawn] | pieces[BlackPawn] | pieces[WhiteRook] | pieces[BlackRook] | pieces[WhiteQueen] | pieces[BlackQueen];
+        const uint64_t majorsOrPawns = pieces(Pawn) | pieces(Rook) | pieces(Queen);
         if (std::popcount(majorsOrPawns) != 0) {
             return false;
         }
@@ -114,17 +161,17 @@ struct BitBoard {
         }
 
         if (totalPieces == 3) {
-            const uint64_t minors = pieces[WhiteBishop] | pieces[BlackBishop] | pieces[WhiteKnight] | pieces[BlackKnight];
+            const uint64_t minors = pieces(Bishop) | pieces(Knight);
 
             /* one minor piece + kings is still a draw */
             return std::popcount(minors) == 1;
         }
 
         if (totalPieces == 4) {
-            const uint64_t bishops = pieces[WhiteBishop] | pieces[BlackBishop];
+            const uint64_t bishops = pieces(Bishop);
 
             /* check for exactly one bishop per side */
-            const bool oneWhiteBishop = std::popcount(pieces[WhiteBishop]) == 1;
+            const bool oneWhiteBishop = std::popcount(pieces(WhiteBishop)) == 1;
 
             /* check if bishops are on opposite color squares */
             const bool bishopOnLight = std::popcount(s_lightSquares & bishops) == 1;
@@ -137,8 +184,6 @@ struct BitBoard {
         return false;
     }
 
-    std::array<uint64_t, magic_enum::enum_count<Piece>()> pieces {};
-    std::array<uint64_t, magic_enum::enum_count<Occupation>()> occupation {};
     std::array<uint64_t, magic_enum::enum_count<Player>()> attacks {};
 
     // castling
@@ -156,4 +201,15 @@ struct BitBoard {
     /* hashes for the current position */
     uint64_t hash {};
     uint64_t kpHash {};
+
+private:
+    static constexpr uint8_t s_pieceTypes = magic_enum::enum_count<ColorlessPiece>();
+    static constexpr uint8_t s_bothOffset = magic_enum::enum_count<Piece>();
+    static constexpr uint8_t s_occupationOffset = s_bothOffset + s_pieceTypes;
+
+    /* one flat array, so every lookup is a single load:
+     * [0, 12)  one board per coloured piece, indexed by Piece (WhitePawn ... BlackKing)
+     * [12, 18) both colours per piece type, indexed by ColorlessPiece (Pawn ... King)
+     * [18, 21) occupation: white, black, both */
+    std::array<uint64_t, s_occupationOffset + magic_enum::enum_count<Occupation>()> m_boards {};
 };

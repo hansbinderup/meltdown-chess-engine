@@ -6,10 +6,35 @@
 
 constexpr uint8_t s_defaultSearchDepth = 3;
 
+/* the combined boards are updated incrementally - they must match the per colour boards */
+void requireCombinedBoards(const BitBoard& board)
+{
+    uint64_t white = 0;
+    uint64_t black = 0;
+
+    for (const auto type : magic_enum::enum_values<ColorlessPiece>()) {
+        const uint64_t ours = board.pieces(static_cast<Piece>(type));
+        const uint64_t theirs = board.pieces(static_cast<Piece>(type + magic_enum::enum_count<ColorlessPiece>()));
+
+        REQUIRE((ours & theirs) == 0);
+        REQUIRE(board.pieces(type, PlayerWhite) == ours);
+        REQUIRE(board.pieces(type, PlayerBlack) == theirs);
+        REQUIRE(board.pieces(type) == (ours | theirs));
+
+        white |= ours;
+        black |= theirs;
+    }
+
+    REQUIRE(board.occupation(White) == white);
+    REQUIRE(board.occupation(Black) == black);
+    REQUIRE(board.occupation(Both) == (white | black));
+}
+
 void testAllMoves(const BitBoard& board, uint8_t depth = s_defaultSearchDepth)
 {
     REQUIRE(board.hash == core::generateHash(board));
     REQUIRE(board.kpHash == core::generateKingPawnHash(board));
+    requireCombinedBoards(board);
 
     movegen::ValidMoves moves;
     core::getAllMoves<movegen::MovePseudoLegal>(board, moves);
@@ -23,6 +48,7 @@ void testAllMoves(const BitBoard& board, uint8_t depth = s_defaultSearchDepth)
 
         REQUIRE(newBoard.hash == core::generateHash(newBoard));
         REQUIRE(newBoard.kpHash == core::generateKingPawnHash(newBoard));
+        requireCombinedBoards(newBoard);
 
         if (depth != 0) {
             testAllMoves(newBoard, depth - 1);

@@ -32,7 +32,7 @@ constexpr char castlingChar(const BitBoard& board, CastleType castle, CastlingNo
     /* X-FEN: K/Q if the castling rook is the outermost rook on that side of the king */
     const uint64_t backRank = isWhite ? s_row1Mask : s_row8Mask;
     const uint64_t king = utils::positionToSquare(core::s_castling.kingFrom[index]);
-    const uint64_t rooks = board.pieces[isWhite ? WhiteRook : BlackRook] & backRank;
+    const uint64_t rooks = board.pieces(isWhite ? WhiteRook : BlackRook) & backRank;
 
     const uint64_t sideRooks = kingSide ? (rooks & ~((king << 1) - 1)) : (rooks & (king - 1));
     const BoardPosition outermost = kingSide

@@ -103,7 +103,7 @@ constexpr uint64_t generateHash(const BitBoard& board)
 {
     uint64_t hash = 0;
     for (const auto pieceEnum : magic_enum::enum_values<Piece>()) {
-        uint64_t piece = board.pieces[pieceEnum];
+        uint64_t piece = board.pieces(pieceEnum);
 
         utils::bitIterate(piece, [&](BoardPosition pos) {
             hash ^= s_pieceHashTable[pieceEnum][pos];
@@ -129,7 +129,7 @@ static inline uint64_t generateKingPawnHash(const BitBoard& board)
     uint64_t hash = 0;
     constexpr auto kpPieces = std::to_array<Piece>({ WhitePawn, WhiteKing, BlackPawn, BlackKing });
     for (const auto pieceEnum : kpPieces) {
-        uint64_t piece = board.pieces[pieceEnum];
+        uint64_t piece = board.pieces(pieceEnum);
 
         utils::bitIterate(piece, [&](BoardPosition pos) {
             hash ^= s_pieceHashTable[pieceEnum][pos];
@@ -148,7 +148,7 @@ static inline uint64_t generateMaterialHash(const BitBoard& board)
 
     uint64_t hash = 0;
     for (const auto pieceEnum : materialPieces) {
-        uint8_t count = std::popcount(board.pieces[pieceEnum]);
+        uint8_t count = std::popcount(board.pieces(pieceEnum));
         hash ^= s_pieceHashTable[pieceEnum][count];
     }
 
