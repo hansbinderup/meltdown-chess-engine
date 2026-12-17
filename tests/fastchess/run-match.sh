@@ -15,6 +15,14 @@ set -eo pipefail
 # so the current checkout is never touched. Leave out both to reuse the previously built engines.
 # Results are from dev's view.
 #
+# Other engines (eg. downloaded releases) are played with --base-engine / --dev-engine instead:
+#
+#   ./run-match.sh --base-engine ~/engines/stash         # the working tree against another engine
+#   ./run-match.sh --base-engine stash v1.9              # meltdown v1.9 against another engine
+#
+# They're run where they are (files next to them, eg. networks, are found) and the remaining meltdown
+# side is the one version given, the working tree if left out.
+#
 # options:
 #   -c, --config <config>    a config from configs/ (sprt, release-stc, release-ltc) or a path to one (default: sprt)
 #   -d, --dashboard          show the match in the live dashboard (meltdown-match)
@@ -24,6 +32,8 @@ set -eo pipefail
 #       --tc <tc>            time control, eg. 8+0.08
 #       --book <file>        opening book, .epd or .pgn
 #       --concurrency <n>    games played at the same time - "auto" is the number of cores / threads
+#       --base-engine <exe>  play another engine as base - a path or a command on PATH
+#       --dev-engine <exe>   play another engine as dev - a path or a command on PATH
 #
 # The options override the config. The fastchess binary is taken from $FASTCHESS or from PATH.
 
@@ -32,7 +42,7 @@ ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
 FASTCHESS="${FASTCHESS:-fastchess}"
 
 usage() {
-    sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
@@ -44,6 +54,8 @@ HASH=""
 TIME_CONTROL=""
 BOOK=""
 CONCURRENCY=""
+BASE_ENGINE=""
+DEV_ENGINE=""
 VERSIONS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -55,6 +67,8 @@ while [[ $# -gt 0 ]]; do
         --tc) TIME_CONTROL="$2"; shift ;;
         --book) BOOK="$(realpath "$2")"; shift ;;
         --concurrency) CONCURRENCY="$2"; shift ;;
+        --base-engine) BASE_ENGINE="$2"; shift ;;
+        --dev-engine) DEV_ENGINE="$2"; shift ;;
         -h|--help) usage ;;
         -*) echo "Unknown option: $1" && usage ;;
         *) VERSIONS+=("$1") ;;
@@ -62,7 +76,26 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-if [[ ${#VERSIONS[@]} -gt 2 ]]; then
+# other engines: an executable path or a command on PATH, resolved to an absolute path
+resolve_engine() {
+    local exe="$1"
+    if [[ "$exe" != */* ]] && command -v "$exe" > /dev/null; then
+        exe="$(command -v "$exe")"
+    fi
+    if [[ ! -f "$exe" || ! -x "$exe" ]]; then
+        echo "Engine not found or not executable: $1" >&2
+        exit 1
+    fi
+    realpath "$exe"
+}
+[ -z "$BASE_ENGINE" ] || BASE_ENGINE="$(resolve_engine "$BASE_ENGINE")"
+[ -z "$DEV_ENGINE" ] || DEV_ENGINE="$(resolve_engine "$DEV_ENGINE")"
+
+# the versions left to build: <base> [dev], [dev] with another base engine, [base] with another dev engine
+MAX_VERSIONS=2
+[ -z "$BASE_ENGINE" ] || MAX_VERSIONS=$((MAX_VERSIONS - 1))
+[ -z "$DEV_ENGINE" ] || MAX_VERSIONS=$((MAX_VERSIONS - 1))
+if [[ ${#VERSIONS[@]} -gt $MAX_VERSIONS ]]; then
     usage
 fi
 
@@ -180,43 +213,68 @@ if [[ "$SPRT_ENABLED" == "true" ]]; then
         "model=$(cfg '.sprt.model')")
 fi
 
-if [[ ${#VERSIONS[@]} -gt 0 ]]; then
+# the meltdown engines to build - with another engine on one side, the other side is the one version
+# given (the working tree if left out). Without other engines, leaving out both reuses the last build
+BUILD_ARGS=()
+if [[ -n "$BASE_ENGINE" && -n "$DEV_ENGINE" ]]; then
+    :
+elif [ -n "$BASE_ENGINE" ]; then
+    BUILD_ARGS=(--skip-base "${VERSIONS[0]}")
+elif [ -n "$DEV_ENGINE" ]; then
+    BUILD_ARGS=(--skip-dev "${VERSIONS[0]}")
+elif [[ ${#VERSIONS[@]} -gt 0 ]]; then
+    BUILD_ARGS=("${VERSIONS[@]}")
+fi
+
+if [[ ${#BUILD_ARGS[@]} -gt 0 ]]; then
     echo "Building engines..."
 
     # output is redirected as it's very noisy - see the log on failure
     BUILD_LOG="$SCRIPT_DIR/build.log"
-    if ! "$SCRIPT_DIR/build-engines.sh" "${VERSIONS[@]}" > "$BUILD_LOG" 2>&1; then
+    if ! "$SCRIPT_DIR/build-engines.sh" "${BUILD_ARGS[@]}" > "$BUILD_LOG" 2>&1; then
         echo "Building the engines failed - see $BUILD_LOG"
         exit 1
     fi
 fi
-for engine in meltdown-dev meltdown-base; do
-    if [ ! -x "$SCRIPT_DIR/$engine" ]; then
-        echo "$engine not found - pass the versions to build"
+
+# the command of each side: another engine or a built meltdown
+BASE_CMD="${BASE_ENGINE:-$SCRIPT_DIR/meltdown-base}"
+DEV_CMD="${DEV_ENGINE:-$SCRIPT_DIR/meltdown-dev}"
+for engine in "$DEV_CMD" "$BASE_CMD"; do
+    if [ ! -x "$engine" ]; then
+        echo "$(basename "$engine") not found - pass the versions to build"
         exit 1
     fi
 done
 
-# the engines are named after the branch / ref they were built from (see build-engines.sh)
-# fastchess names can't have spaces etc. - "hans/foo bar" -> "hans/foo-bar"
+# meltdown engines are named after the branch / ref they were built from (see build-engines.sh),
+# other engines after their file. fastchess names can't have spaces etc. - "hans/foo bar" -> "hans/foo-bar"
 engine_name() {
     local name=""
-    if [ -f "$SCRIPT_DIR/$1.ref" ]; then
-        name="$(sed -n 1p "$SCRIPT_DIR/$1.ref" | sed 's/[^A-Za-z0-9._\/+-]/-/g')"
+    if [[ "$1" != "$SCRIPT_DIR"/meltdown-* ]]; then
+        name="$(basename "$1")"
+    elif [ -f "$1.ref" ]; then
+        name="$(sed -n 1p "$1.ref")"
     fi
-    echo "${name:-$1}"
+    name="${name:-$(basename "$1")}"
+    echo "$name" | sed 's/[^A-Za-z0-9._\/+-]/-/g'
 }
 
+# other engines don't get a bench - it's meltdown specific (others may wait for uci input instead)
 engine_info() {
-    local commit=""
-    if [ -f "$SCRIPT_DIR/$1.ref" ]; then
-        commit="$(sed -n 2p "$SCRIPT_DIR/$1.ref") · "
+    if [[ "$1" != "$SCRIPT_DIR"/meltdown-* ]]; then
+        echo "$1"
+        return
     fi
-    echo "${commit}bench $("$SCRIPT_DIR/$1" bench | tail -n1 | cut -d' ' -f1)"
+    local commit=""
+    if [ -f "$1.ref" ]; then
+        commit="$(sed -n 2p "$1.ref") · "
+    fi
+    echo "${commit}bench $("$1" bench | tail -n1 | cut -d' ' -f1)"
 }
 
-DEV_NAME="$(engine_name meltdown-dev)"
-BASE_NAME="$(engine_name meltdown-base)"
+DEV_NAME="$(engine_name "$DEV_CMD")"
+BASE_NAME="$(engine_name "$BASE_CMD")"
 if [[ "$DEV_NAME" == "$BASE_NAME" ]]; then
     DEV_NAME="$DEV_NAME-dev"
     BASE_NAME="$BASE_NAME-base"
@@ -253,16 +311,16 @@ output() {
 
 # details of the run for the dashboard - written before the fastchess output
 info() {
-    echo "Info Dev: $DEV_NAME · $(engine_info meltdown-dev)"
-    echo "Info Base: $BASE_NAME · $(engine_info meltdown-base)"
+    echo "Info Dev: $DEV_NAME · $(engine_info "$DEV_CMD")"
+    echo "Info Base: $BASE_NAME · $(engine_info "$BASE_CMD")"
     local games="$GAMES games"
     [[ "$SPRT_ENABLED" == "true" ]] && games="up to $games"
     echo "Info Run: $CONFIG_NAME · $games · concurrency $CONCURRENCY · book $(basename "$BOOK")"
 }
 
 { info; "$FASTCHESS" \
-    -engine cmd="$SCRIPT_DIR/meltdown-dev" name="$DEV_NAME" "${DEV_OPTIONS[@]}" \
-    -engine cmd="$SCRIPT_DIR/meltdown-base" name="$BASE_NAME" "${BASE_OPTIONS[@]}" \
+    -engine cmd="$DEV_CMD" dir="$(dirname "$DEV_CMD")" name="$DEV_NAME" "${DEV_OPTIONS[@]}" \
+    -engine cmd="$BASE_CMD" dir="$(dirname "$BASE_CMD")" name="$BASE_NAME" "${BASE_OPTIONS[@]}" \
     -each proto=uci tc="$TIME_CONTROL" "${EACH_OPTIONS[@]}" \
     -rounds "$((GAMES / 2))" -games 2 -repeat -recover \
     -concurrency "$CONCURRENCY" \
