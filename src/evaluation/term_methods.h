@@ -105,6 +105,37 @@ template<Player player>
     }
 }
 
+/* king buckets -> the piece-square tables of our pawns, knights, bishops, rooks and queens depend on
+ * where our king is, so eg. a knight on f3 can score differently with our king castled short, castled
+ * long or still in the center. Indexed by [bucket][square] (from our perspective):
+ *   0: king on rank 1-2, files a-c (castled long)
+ *   1: king on rank 1-2, files d-e (not castled)
+ *   2: king on rank 1-2, files f-h (castled short)
+ *   3: king on rank 3 or higher (endgame / king walk) */
+constexpr size_t s_kingBuckets { 4 };
+
+template<Player player>
+[[nodiscard]] static inline uint8_t getKingBucket(const BitBoard& board)
+{
+    constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
+    const auto kingPos = utils::relativePosition<player>(utils::lsbToPosition(board.pieces[ourKing]));
+    const int row = kingPos / 8;
+    const int file = kingPos % 8;
+
+    if (row >= 2) {
+        return 3;
+    }
+
+    return file <= 2 ? 0 : (file <= 4 ? 1 : 2);
+}
+
+/* index into a king bucketed piece-square table */
+template<Player player>
+[[nodiscard]] static inline size_t psqtIndex(uint8_t bucket, BoardPosition pos)
+{
+    return bucket * 64 + utils::relativePosition<player>(pos);
+}
+
 /* registers the attacks of a single piece in the context - used by the terms that consume ctx
  * attacks: all attacked squares (including our own pieces)
  * moves:   attacked squares that are not occupied by our own pieces */
@@ -232,12 +263,13 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
 
     const uint64_t phalanxMask = utils::moveLeft(ourPawns) | utils::moveRight(ourPawns);
 
+    const uint8_t kingBucket = getKingBucket<player>(board);
     utils::bitIterate(ourPawns, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
         const auto row = utils::relativeRow<player>(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Pawn);
-        ADD_SCORE_INDEXED(psqtPawns, utils::relativePosition<player>(pos));
+        ADD_SCORE_INDEXED(psqtPawns, psqtIndex<player>(kingBucket, pos));
 
         const auto doubledPawns = std::popcount(ourPawns & core::s_fileMaskTable[pos]);
         if (doubledPawns > 1)
@@ -331,13 +363,14 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     const uint64_t pawnShelters = utils::pushForward<player>(knights) & ourPawns;
     ADD_SCORE_MULTI(knightShelterBonus, std::popcount(pawnShelters));
 
+    const uint8_t kingBucket = getKingBucket<player>(board);
     utils::bitIterate(knights, [&](BoardPosition pos) {
         const uint64_t attacks = movegen::getKnightMoves(pos);
         const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Knight);
-        ADD_SCORE_INDEXED(psqtKnights, utils::relativePosition<player>(pos));
+        ADD_SCORE_INDEXED(psqtKnights, psqtIndex<player>(kingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -385,13 +418,14 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     if (amntBishops >= 2)
         ADD_SCORE(bishopPairScore)
 
+    const uint8_t kingBucket = getKingBucket<player>(board);
     utils::bitIterate(bishops, [&](BoardPosition pos) {
         const uint64_t attacks = movegen::getBishopMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Bishop);
-        ADD_SCORE_INDEXED(psqtBishops, utils::relativePosition<player>(pos));
+        ADD_SCORE_INDEXED(psqtBishops, psqtIndex<player>(kingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -440,13 +474,14 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
+    const uint8_t kingBucket = getKingBucket<player>(board);
     utils::bitIterate(rooks, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
         const uint64_t attacks = movegen::getRookMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
 
         ADD_SCORE_INDEXED(pieceValues, Rook);
-        ADD_SCORE_INDEXED(psqtRooks, utils::relativePosition<player>(pos));
+        ADD_SCORE_INDEXED(psqtRooks, psqtIndex<player>(kingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -500,13 +535,14 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
+    const uint8_t kingBucket = getKingBucket<player>(board);
     utils::bitIterate(queens, [&](BoardPosition pos) {
         const uint64_t attacks
             = movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
 
         ADD_SCORE_INDEXED(pieceValues, Queen);
-        ADD_SCORE_INDEXED(psqtQueens, utils::relativePosition<player>(pos));
+        ADD_SCORE_INDEXED(psqtQueens, psqtIndex<player>(kingBucket, pos));
 
         /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
         if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {
