@@ -616,6 +616,9 @@ static inline TermScore getKingScore(const BitBoard& board, TermContext& ctx)
     return score;
 }
 
+/* pawn, knight, bishop, rook and queen can be attacked - the king is handled by king safety */
+constexpr size_t s_amountColorlessThreatVictims { 5 };
+
 template<Player player>
 static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext& ctx)
 {
@@ -627,20 +630,29 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         : std::to_array<Piece>({ WhitePawn, WhiteKnight, WhiteBishop, WhiteRook, WhiteQueen });
 
     /* apply score/penalty based on which of our pieces are attacking our opponent's pieces
-     * the score is multiplied by the amount of attacks from given pieces towards each piece */
+     * the score is multiplied by the amount of attacks from given pieces towards each piece
+     * attacks on defended and undefended pieces are scored separately: index = piece + 5 * undefended */
     for (const auto piece : opponentPieces) {
-        const int pawnCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Pawn]);
-        const int knightCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Knight]);
-        const int bishopCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Bishop]);
-        const int rookCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Rook]);
-        const int queenCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Queen]);
-
         const auto colorlessPiece = pieceToColorlessPiece<opponent>(piece);
-        ADD_SCORE_MULTI_INDEXED(pawnAttacks, pawnCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(knightAttacks, knightCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(bishopAttacks, bishopCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(rookAttacks, rookCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(queenAttacks, queenCount, colorlessPiece);
+        const uint64_t defended = board.pieces[piece] & ctx.attacked[opponent];
+        const uint64_t undefended = board.pieces[piece] & ~ctx.attacked[opponent];
+
+        const auto addAttacks = [&](uint64_t victims, size_t index) {
+            const int pawnCount = std::popcount(victims & ctx.pieceAttacks[player][Pawn]);
+            const int knightCount = std::popcount(victims & ctx.pieceAttacks[player][Knight]);
+            const int bishopCount = std::popcount(victims & ctx.pieceAttacks[player][Bishop]);
+            const int rookCount = std::popcount(victims & ctx.pieceAttacks[player][Rook]);
+            const int queenCount = std::popcount(victims & ctx.pieceAttacks[player][Queen]);
+
+            ADD_SCORE_MULTI_INDEXED(pawnAttacks, pawnCount, index);
+            ADD_SCORE_MULTI_INDEXED(knightAttacks, knightCount, index);
+            ADD_SCORE_MULTI_INDEXED(bishopAttacks, bishopCount, index);
+            ADD_SCORE_MULTI_INDEXED(rookAttacks, rookCount, index);
+            ADD_SCORE_MULTI_INDEXED(queenAttacks, queenCount, index);
+        };
+
+        addAttacks(defended, colorlessPiece);
+        addAttacks(undefended, colorlessPiece + s_amountColorlessThreatVictims);
 
         /* hanging pieces -> pieces we attack that are not defended */
         const int hangingCount = std::popcount(board.pieces[piece] & ctx.threats[player] & ~ctx.attacked[opponent]);

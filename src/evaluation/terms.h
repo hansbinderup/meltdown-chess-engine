@@ -41,11 +41,11 @@ using WeightTable = std::array<TermScore, T>;
     TERM(kingVirtualMobilityScore, 28)  \
     TERM(kingAttackPawn, 1)             \
     TERM(bishopPairScore, 1)            \
-    TERM(pawnAttacks, 5)                \
-    TERM(knightAttacks, 5)              \
-    TERM(bishopAttacks, 5)              \
-    TERM(rookAttacks, 5)                \
-    TERM(queenAttacks, 5)               \
+    TERM(pawnAttacks, 10)               \
+    TERM(knightAttacks, 10)             \
+    TERM(bishopAttacks, 10)             \
+    TERM(rookAttacks, 10)               \
+    TERM(queenAttacks, 10)              \
     TERM(pawnPushThreats, 6)            \
     TERM(hangingPieces, 5)              \
     TERM(restrictedSquares, 1)          \
