@@ -34,6 +34,7 @@ void testAllMoves(const BitBoard& board, uint8_t depth = s_defaultSearchDepth)
 {
     REQUIRE(board.hash == core::generateHash(board));
     REQUIRE(board.kpHash == core::generateKingPawnHash(board));
+    REQUIRE(board.materialHash == core::generateMaterialHash(board));
     requireCombinedBoards(board);
 
     movegen::ValidMoves moves;
@@ -48,6 +49,7 @@ void testAllMoves(const BitBoard& board, uint8_t depth = s_defaultSearchDepth)
 
         REQUIRE(newBoard.hash == core::generateHash(newBoard));
         REQUIRE(newBoard.kpHash == core::generateKingPawnHash(newBoard));
+        REQUIRE(newBoard.materialHash == core::generateMaterialHash(newBoard));
         requireCombinedBoards(newBoard);
 
         if (depth != 0) {
