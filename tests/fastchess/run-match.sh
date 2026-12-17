@@ -18,6 +18,7 @@ set -eo pipefail
 # options:
 #   -c, --config <config>    a config from configs/ (sprt, release-stc, release-ltc) or a path to one (default: sprt)
 #   -d, --dashboard          show the match in the live dashboard (meltdown-match)
+#   -r, --resume [results]   continue a paused match - the newest one, or the one of the given results file
 #   -g, --games <n>          number of games (the maximum for an SPRT)
 #   -t, --threads <n>        search threads per engine
 #       --hash <mb>          hash size per engine
@@ -26,13 +27,18 @@ set -eo pipefail
 #       --concurrency <n>    games played at the same time - "auto" is the number of cores / threads
 #
 # The options override the config. The fastchess binary is taken from $FASTCHESS or from PATH.
+#
+# ctrl-c pauses the match: the running game pairs are finished, then fastchess stops and saves the match,
+# so it can be continued later with --resume (the same engines, settings and openings). A second ctrl-c
+# stops at once - the running games are dropped, the match can still be resumed. Pausing needs the
+# patched fastchess of the nix dev shell (patches/fastchess-pause.patch) - other builds stop at once.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
 FASTCHESS="${FASTCHESS:-fastchess}"
 
 usage() {
-    sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '5,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 1
 }
 
@@ -44,11 +50,20 @@ HASH=""
 TIME_CONTROL=""
 BOOK=""
 CONCURRENCY=""
+RESUME=false
+RESUME_RESULTS=""
 VERSIONS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -c|--config) CONFIG="$2"; shift ;;
         -d|--dashboard) DASHBOARD=true ;;
+        -r|--resume)
+            RESUME=true
+            if [[ -n "$2" && "$2" != -* ]]; then
+                RESUME_RESULTS="$(realpath "$2")"
+                shift
+            fi
+            ;;
         -g|--games) GAMES="$2"; shift ;;
         -t|--threads) THREADS="$2"; shift ;;
         --hash) HASH="$2"; shift ;;
@@ -96,6 +111,145 @@ if $DASHBOARD; then
         echo "meltdown-match not found - use the nix dev shell or: pip install -e tests/fastchess/dashboard"
         exit 1
     fi
+fi
+
+OUTPUT_DIR="$SCRIPT_DIR/outputs"
+
+# the patched fastchess (nix dev shell) pauses on SIGUSR1 - others would be killed by it
+PAUSE_SUPPORTED=false
+if grep -qa "finishing the running game pairs" "$(command -v "$FASTCHESS")" 2> /dev/null; then
+    PAUSE_SUPPORTED=true
+fi
+
+# output is written (appended for a resumed match) to the results file - in CI it's also printed so it can be
+# followed in the log. tee ignores interrupts (-i) so the last results are still written when fastchess stops
+# $1: results file, $2: the results so far for the dashboard (resumed match)
+output() {
+    if $DASHBOARD; then
+        local history=()
+        [ -n "$2" ] && history=(--history "$2")
+        tee -i -a "$1" | "${DASHBOARD_CMD[@]}" --label "$1" "${history[@]}" -
+    elif [[ -n "$CI" ]]; then
+        tee -i -a "$1"
+    else
+        tee -i -a "$1" > /dev/null
+    fi
+}
+
+# the match ended without being paused or stopped
+match_completed() {
+    tail -n 20 "$1" | grep -q -E "SPRT .* completed|Tournament finished"
+}
+
+# runs fastchess - $1: results file, $2: results so far (resumed match), the rest: fastchess arguments
+# fastchess (and the engines) run in a session of their own, so ctrl-c in the terminal doesn't reach them - it's
+# forwarded instead: the first pauses the match (the running game pairs are finished), the second stops it.
+# a function named 'prelude' is called first, its output goes to the results file before fastchess'
+run_fastchess() {
+    local results="$1" history="$2"
+    shift 2
+
+    local pid_file
+    pid_file="$(mktemp)"
+    local session=()
+    command -v setsid > /dev/null && session=(setsid)
+
+    ( prelude; echo "$BASHPID" > "$pid_file"; exec "${session[@]}" "$FASTCHESS" "$@" ) | output "$results" "$history" &
+    local pipeline=$!
+
+    local interrupts=0
+    forward() {
+        local fastchess_pid
+        fastchess_pid="$(cat "$pid_file")"
+        [ -n "$fastchess_pid" ] || return 0
+        if [[ "$1" == "INT" ]]; then
+            interrupts=$((interrupts + 1))
+            if (( interrupts == 1 )) && $PAUSE_SUPPORTED; then
+                $DASHBOARD || echo "Pausing - finishing the running game pairs (ctrl-c again to stop now)..."
+                kill -USR1 "$fastchess_pid" 2> /dev/null || true
+                return 0
+            fi
+            $DASHBOARD || echo "Stopping..."
+        fi
+        kill -"$1" "$fastchess_pid" 2> /dev/null || true
+    }
+    trap 'forward INT' INT
+    trap 'forward TERM' TERM
+
+    # wait returns early when a signal is trapped - wait again until the pipeline is done
+    while kill -0 "$pipeline" 2> /dev/null; do
+        wait "$pipeline" || true
+    done
+    trap - INT TERM
+    rm -f "$pid_file"
+}
+
+# after a match: clean up a completed one, or tell how to continue a paused one
+# $1: results file, $2: state file, $3: engines directory
+finish_match() {
+    if match_completed "$1"; then
+        rm -rf "$3" "$2"
+        echo "Match finished!"
+    elif tail -n 20 "$1" | grep -q "Tournament was paused"; then
+        echo "Match paused - continue with: $0 --resume $1"
+    else
+        echo "Match stopped (the running games were dropped) - continue with: $0 --resume $1"
+    fi
+    echo "Results saved in $1"
+}
+
+if $RESUME; then
+    if [ -z "$RESUME_RESULTS" ]; then
+        # the newest match that can be continued
+        for results in $(ls -t "$OUTPUT_DIR"/results_*.txt 2> /dev/null); do
+            name="$(basename "$results" .txt)"
+            if [ -f "$OUTPUT_DIR/state_${name#results_}.json" ] && ! match_completed "$results"; then
+                RESUME_RESULTS="$results"
+                break
+            fi
+        done
+        if [ -z "$RESUME_RESULTS" ]; then
+            echo "No paused match found in $OUTPUT_DIR"
+            exit 1
+        fi
+    fi
+
+    NAME="$(basename "$RESUME_RESULTS" .txt)"
+    NAME="${NAME#results_}"
+    STATE="$(dirname "$RESUME_RESULTS")/state_$NAME.json"
+    ENGINES="$(dirname "$RESUME_RESULTS")/engines_$NAME"
+    if [ ! -f "$STATE" ] || [ ! -d "$ENGINES" ]; then
+        echo "Can't resume $RESUME_RESULTS: the saved match ($STATE) or its engines ($ENGINES) are missing"
+        exit 1
+    fi
+    if match_completed "$RESUME_RESULTS"; then
+        echo "The match in $RESUME_RESULTS is already finished"
+        exit 1
+    fi
+
+    echo "Resuming $NAME: $(jq -r '.stats | to_entries[0] | "\(.key) - \(.value.wins + .value.losses + .value.draws) games played"' "$STATE")"
+    if ! $DASHBOARD; then
+        echo "Follow using:"
+        echo "meltdown-match $RESUME_RESULTS (live dashboard)"
+    fi
+    if $PAUSE_SUPPORTED; then
+        echo "<ctrl-c> pauses the match, twice stops it at once"
+    else
+        echo "<ctrl-c> will stop tests early"
+    fi
+
+    # the dashboard reads the results so far from a copy - the file grows while it's read
+    HISTORY=""
+    if $DASHBOARD; then
+        HISTORY="$(mktemp)"
+        cp "$RESUME_RESULTS" "$HISTORY"
+    fi
+
+    prelude() { :; }
+    run_fastchess "$RESUME_RESULTS" "$HISTORY" -config file="$STATE" outname="$STATE"
+    [ -n "$HISTORY" ] && rm -f "$HISTORY"
+    finish_match "$RESUME_RESULTS" "$STATE" "$ENGINES"
+    exit 0
 fi
 
 # engine options - "Hash=16" -> option.Hash=16 - the command line overrides the config
@@ -223,11 +377,16 @@ if [[ "$DEV_NAME" == "$BASE_NAME" ]]; then
 fi
 
 # Output files
-OUTPUT_DIR="$SCRIPT_DIR/outputs"
 mkdir -p "$OUTPUT_DIR"
 FILENAME_SUFFIX="${CONFIG_NAME}_$(date +"%d%m%Y-%H%M%S")"
 RESULT_OUTPUT="$OUTPUT_DIR/results_$FILENAME_SUFFIX.txt"
 PGN_OUTPUT="$OUTPUT_DIR/games_$FILENAME_SUFFIX.pgn"
+# the saved match (fastchess -config) and the engines it plays with - kept until the match is finished, so a paused
+# match is continued with the same engines, even if they're rebuilt for another match meanwhile
+STATE="$OUTPUT_DIR/state_$FILENAME_SUFFIX.json"
+ENGINES="$OUTPUT_DIR/engines_$FILENAME_SUFFIX"
+mkdir -p "$ENGINES"
+cp "$SCRIPT_DIR/meltdown-dev" "$SCRIPT_DIR/meltdown-base" "$ENGINES/"
 
 echo "Running $CONFIG_NAME: $DEV_NAME VS $BASE_NAME - SPRT enabled: $SPRT_ENABLED"
 echo "Games: $GAMES, Time control: $TIME_CONTROL, Options: ${EACH_OPTIONS[*]}, Opening book: $BOOK, Concurrency: $CONCURRENCY"
@@ -236,23 +395,14 @@ if ! $DASHBOARD; then
     echo "tail -f $RESULT_OUTPUT"
     echo "meltdown-match $RESULT_OUTPUT (live dashboard)"
 fi
-echo "<ctrl-c> will stop tests early"
-
-# output is written to the results file - in CI it's also printed so it can be followed in the log
-# tee ignores interrupts (-i) so the final results are still written when fastchess is interrupted
-# the dashboard leaves the first ctrl-c to fastchess as well and shows the final results when it exits
-output() {
-    if $DASHBOARD; then
-        tee -i "$RESULT_OUTPUT" | "${DASHBOARD_CMD[@]}" --label "$RESULT_OUTPUT" -
-    elif [[ -n "$CI" ]]; then
-        tee -i "$RESULT_OUTPUT"
-    else
-        cat > "$RESULT_OUTPUT"
-    fi
-}
+if $PAUSE_SUPPORTED; then
+    echo "<ctrl-c> pauses the match (continue it with --resume), twice stops it at once"
+else
+    echo "<ctrl-c> will stop tests early"
+fi
 
 # details of the run for the dashboard - written before the fastchess output
-info() {
+prelude() {
     echo "Info Dev: $DEV_NAME · $(engine_info meltdown-dev)"
     echo "Info Base: $BASE_NAME · $(engine_info meltdown-base)"
     local games="$GAMES games"
@@ -260,9 +410,9 @@ info() {
     echo "Info Run: $CONFIG_NAME · $games · concurrency $CONCURRENCY · book $(basename "$BOOK")"
 }
 
-{ info; "$FASTCHESS" \
-    -engine cmd="$SCRIPT_DIR/meltdown-dev" name="$DEV_NAME" "${DEV_OPTIONS[@]}" \
-    -engine cmd="$SCRIPT_DIR/meltdown-base" name="$BASE_NAME" "${BASE_OPTIONS[@]}" \
+run_fastchess "$RESULT_OUTPUT" "" \
+    -engine cmd="$ENGINES/meltdown-dev" name="$DEV_NAME" "${DEV_OPTIONS[@]}" \
+    -engine cmd="$ENGINES/meltdown-base" name="$BASE_NAME" "${BASE_OPTIONS[@]}" \
     -each proto=uci tc="$TIME_CONTROL" "${EACH_OPTIONS[@]}" \
     -rounds "$((GAMES / 2))" -games 2 -repeat -recover \
     -concurrency "$CONCURRENCY" \
@@ -271,9 +421,8 @@ info() {
     -draw movenumber="$(cfg '.adjudication.draw_move_number')" movecount="$(cfg '.adjudication.draw_move_count')" score="$(cfg '.adjudication.draw_score')" \
     "${SPRT_STRING[@]}" \
     -ratinginterval 10 \
-    -pgnout file="$PGN_OUTPUT"; } \
-    | output
+    -pgnout file="$PGN_OUTPUT" \
+    -config outname="$STATE"
 
-echo "Match finished!"
-echo "Results saved in $RESULT_OUTPUT"
+finish_match "$RESULT_OUTPUT" "$STATE" "$ENGINES"
 echo "Games saved in $PGN_OUTPUT"

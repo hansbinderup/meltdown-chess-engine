@@ -1,0 +1,163 @@
+diff --git a/app/src/core/globals/globals.cpp b/app/src/core/globals/globals.cpp
+index 8cc5fc1..e5e47e8 100644
+--- a/app/src/core/globals/globals.cpp
++++ b/app/src/core/globals/globals.cpp
+@@ -19,6 +19,8 @@ namespace atomic {
+ std::atomic_bool stop                 = false;
+ std::atomic_bool abnormal_termination = false;
+ std::atomic_bool interrupted          = false;
++std::atomic_bool pause_requested      = false;
++std::atomic_bool paused               = false;
+ }  // namespace atomic
+ 
+ util::ThreadVector<ProcessInformation> process_list;
+@@ -93,6 +95,8 @@ void setCtrlCHandler() {
+ #else
+ void handler(int, siginfo_t*, void*) { consoleHandlerAction(); }
+ 
++void pauseHandler(int, siginfo_t*, void*) { atomic::pause_requested = true; }
++
+ void setCtrlCHandler() {
+     struct sigaction sa;
+ 
+@@ -118,6 +122,12 @@ void setCtrlCHandler() {
+     if (sigaction(SIGTERM, &sa, NULL) == -1) {
+         perror("Error setting up signal handler");
+     }
++
++    // SIGUSR1 pauses the tournament: the running game pairs are finished before it stops
++    sa.sa_sigaction = pauseHandler;
++    if (sigaction(SIGUSR1, &sa, NULL) == -1) {
++        perror("Error setting up signal handler");
++    }
+ }
+ #endif
+ 
+diff --git a/app/src/core/globals/globals.hpp b/app/src/core/globals/globals.hpp
+index c370e3d..a919081 100644
+--- a/app/src/core/globals/globals.hpp
++++ b/app/src/core/globals/globals.hpp
+@@ -13,6 +13,11 @@ extern std::atomic_bool stop;
+ extern std::atomic_bool abnormal_termination;
+ // set when the user stopped the tournament (SIGINT/SIGTERM/console close)
+ extern std::atomic_bool interrupted;
++// set on SIGUSR1: no new game pairs are started, the running ones are finished and the tournament stops,
++// so it can be resumed later without losing any games
++extern std::atomic_bool pause_requested;
++// set when the tournament stopped after a pause request
++extern std::atomic_bool paused;
+ }  // namespace atomic
+ 
+ /**
+diff --git a/app/src/main.cpp b/app/src/main.cpp
+index c0d3521..6988b57 100644
+--- a/app/src/main.cpp
++++ b/app/src/main.cpp
+@@ -31,7 +31,12 @@ int main(int argc, char const* argv[]) {
+         auto tournament = TournamentManager();
+         tournament.start(cli::Args(argc, argv));
+ 
+-        if (atomic::abnormal_termination) {
++        if (atomic::paused && !atomic::abnormal_termination && config::TournamentConfig) {
++            Logger::print(
++                "Tournament was paused after finishing the running game pairs. To resume the tournament, run: {} "
++                "-config file={}",
++                argc > 0 ? argv[0] : "fastchess", config::TournamentConfig->config_name);
++        } else if (atomic::abnormal_termination) {
+             if (argc > 0 && config::TournamentConfig) {
+                 Logger::print("Tournament was interrupted. To resume the tournament, run: {} -config file={}", argv[0],
+                               config::TournamentConfig->config_name);
+diff --git a/app/src/matchmaking/tournament/roundrobin/roundrobin.cpp b/app/src/matchmaking/tournament/roundrobin/roundrobin.cpp
+index 29caf47..ada36ed 100644
+--- a/app/src/matchmaking/tournament/roundrobin/roundrobin.cpp
++++ b/app/src/matchmaking/tournament/roundrobin/roundrobin.cpp
+@@ -26,6 +26,9 @@ RoundRobin::RoundRobin(const stats_map& results) : BaseTournament(results) {
+     const auto& config     = *config::TournamentConfig;
+     const auto num_players = config::EngineConfigs->size();
+ 
++    last_game_id_  = initial_matchcount_;
++    started_count_ = initial_matchcount_;
++
+     generator_ =
+         std::make_unique<RoundRobinScheduler>(book_.get(), num_players, config.rounds, config.games, match_count_);
+ }
+@@ -41,14 +44,33 @@ void RoundRobin::start() {
+     // Account for the initial matchcount
+     auto save_iter = initial_matchcount_ + save_interval;
+ 
++    bool pause_announced = false;
++
+     // Wait for games to finish
+     while (match_count_ < final_matchcount_ && !atomic::stop) {
++        if (atomic::pause_requested) {
++            std::lock_guard<std::mutex> lock(game_gen_mutex_);
++
++            if (match_count_ == started_count_ && !pairOpen()) {
++                atomic::paused = true;
++                atomic::stop   = true;
++                break;
++            }
++
++            if (!pause_announced) {
++                std::lock_guard<std::mutex> output_lock(output_mutex_);
++                Logger::print("Pausing: finishing the running game pairs ({} games) before stopping...",
++                              started_count_ - match_count_);
++                pause_announced = true;
++            }
++        }
++
+         if (save_interval > 0 && match_count_ >= save_iter) {
+             saveJson();
+             save_iter += save_interval;
+         }
+ 
+-        std::this_thread::sleep_for(std::chrono::seconds(1));
++        std::this_thread::sleep_for(std::chrono::milliseconds(atomic::pause_requested ? 100 : 1000));
+     }
+ }
+ 
+@@ -57,6 +79,9 @@ void RoundRobin::startNext() {
+ 
+     if (atomic::stop) return;
+ 
++    // pausing: only start the games that complete an already started game pair
++    if (atomic::pause_requested && !pairOpen()) return;
++
+     auto match = generator_->next();
+ 
+     if (!match) {
+@@ -64,6 +89,9 @@ void RoundRobin::startNext() {
+         return;
+     }
+ 
++    last_game_id_ = match->game_id;
++    started_count_++;
++
+     pool_.enqueue([this, match]() {
+         try {
+             this->createMatch(match.value());
+diff --git a/app/src/matchmaking/tournament/roundrobin/roundrobin.hpp b/app/src/matchmaking/tournament/roundrobin/roundrobin.hpp
+index 83e0864..b63a50f 100644
+--- a/app/src/matchmaking/tournament/roundrobin/roundrobin.hpp
++++ b/app/src/matchmaking/tournament/roundrobin/roundrobin.hpp
+@@ -39,6 +39,9 @@ class RoundRobin : public BaseTournament {
+ 
+     bool allMatchesPlayed() const noexcept { return match_count_ + 1 == final_matchcount_; }
+ 
++    // a game pair has been started but not all of its games - guarded by game_gen_mutex_
++    bool pairOpen() const noexcept { return last_game_id_ % config::TournamentConfig->games != 0; }
++
+     void createMatch(const Scheduler::Pairing& pairing);
+ 
+     // update the current running sprt. SPRT Config has to be valid.
+@@ -48,5 +51,10 @@ class RoundRobin : public BaseTournament {
+ 
+     std::mutex output_mutex_;
+     std::mutex game_gen_mutex_;
++
++    // id of the last started game and the number of started games (both include the games of a resumed
++    // tournament) - used to finish the running game pairs when pausing
++    std::uint64_t last_game_id_ = 0;
++    std::uint64_t started_count_ = 0;
+ };
+ }  // namespace fastchess

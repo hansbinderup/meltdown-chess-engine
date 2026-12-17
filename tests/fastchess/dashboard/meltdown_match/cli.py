@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--once", action="store_true", help="print the dashboard for the current state and exit")
     parser.add_argument("--refresh", type=float, default=1.0, help="seconds between updates (default: 1)")
     parser.add_argument("--label", default="stdin", help="source shown in the dashboard when reading stdin")
+    parser.add_argument("--history", type=Path, help="with '-': results file read before stdin (a resumed match)")
     return parser
 
 
@@ -47,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     console = Console()
 
     if args.results == "-":
-        return follow_stream(sys.stdin, args.label, console, args.refresh)
+        return follow_stream(sys.stdin, args.label, console, args.refresh, args.history)
 
     path = Path(args.results) if args.results else _newest_results()
     if path is None:

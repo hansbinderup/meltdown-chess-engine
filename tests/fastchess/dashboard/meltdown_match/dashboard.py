@@ -82,14 +82,18 @@ class Dashboard:
             return Text("✔ H1 accepted - passed", style="bold green")
         if state.verdict == "H0":
             return Text("✘ H0 accepted - failed", style="bold red")
+        if state.paused:
+            return Text("⏸ paused after the running game pairs - continue with run-match.sh --resume", style="bold yellow")
         if state.interrupted:
-            return Text("interrupted - no verdict (the stats are from the last report)", style="bold yellow")
+            return Text("interrupted - the running games were dropped (the stats are from the last report)", style="bold yellow")
         if state.finished and self._fixed_games:
             return Text("✔ finished - all games played", style="bold green")
         if state.finished:
             return Text("finished without a verdict", style="bold yellow")
+        if state.pausing:
+            return Text("pausing - finishing the running game pairs (ctrl-c again to stop now)", style="bold yellow")
         if self.stopping:
-            return Text("stopping - waiting for fastchess to print the final results...", style="bold yellow")
+            return Text("stopping - waiting for fastchess...", style="bold yellow")
         return Text("running", style="bold cyan")
 
     def _header(self) -> Panel:
@@ -126,7 +130,8 @@ class Dashboard:
         grid.add_row("Games", games)
 
         eta = self._eta(rate)
-        grid.add_row("Elapsed", (_duration(elapsed) if self.started else "-") + (f" · {eta}" if eta else ""))
+        label = "Elapsed" if not state.resumes else f"Elapsed (resumed {state.resumes}x)"
+        grid.add_row(label, (_duration(elapsed) if self.started else "-") + (f" · {eta}" if eta else ""))
         grid.add_row("Source", self.source)
         title = "Meltdown match" if self._fixed_games else "Meltdown SPRT"
         return Panel(grid, title=title, border_style="cyan")
@@ -342,6 +347,8 @@ def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> i
     with path.open("r", errors="replace") as handle:
         # the history so far: no live timestamps - the rate is taken from the elapsed time
         partial = _drain_file(handle, state, "", live_lines=False)
+        if state.resumes:
+            dashboard.started = None  # the file's timestamp is the first session - the pauses aren't known
         if not follow or state.finished:
             dashboard.ended = dt.datetime.fromtimestamp(path.stat().st_mtime)
             console.print(dashboard.render(console.width, console.height))
@@ -373,10 +380,14 @@ def follow_file(path: Path, console: Console, follow: bool, refresh: float) -> i
     return 0
 
 
-def follow_stream(stream: IO[str], label: str, console: Console, refresh: float) -> int:
-    """Reads fastchess output from a pipe until it ends. The first ctrl+c is left to fastchess (it prints the final
-    results and exits), a second one stops the dashboard."""
+def follow_stream(stream: IO[str], label: str, console: Console, refresh: float, history: Path | None = None) -> int:
+    """Reads fastchess output from a pipe until it ends. ctrl+c is left to fastchess (run-match.sh pauses it with the
+    first and stops it with the second), a third one stops the dashboard. The history (the results file of a resumed
+    match) is read first."""
     state = MatchState()
+    if history is not None and history.is_file():
+        with history.open("r", errors="replace") as handle:
+            _drain_file(handle, state, "", live_lines=False)
     dashboard = Dashboard(state, label, dt.datetime.now())
     interrupts = 0
 
@@ -391,7 +402,7 @@ def follow_stream(stream: IO[str], label: str, console: Console, refresh: float)
     try:
         with Live(console=console, screen=True, auto_refresh=False) as live:
             last_render = 0.0
-            while interrupts < 2:
+            while interrupts < 3:
                 ready, _, _ = select.select([fd], [], [], refresh)
                 if ready:
                     chunk = os.read(fd, 65536)
@@ -412,7 +423,7 @@ def follow_stream(stream: IO[str], label: str, console: Console, refresh: float)
 
     if partial:
         state.feed(partial.decode(errors="replace"))
-    state.finished = state.finished or interrupts < 2
+    state.finished = state.finished or interrupts < 3
     dashboard.stopping = False
     dashboard.ended = dt.datetime.now()
     console.print(dashboard.render(console.width, console.height))

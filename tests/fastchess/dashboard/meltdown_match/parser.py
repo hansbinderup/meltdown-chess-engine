@@ -68,6 +68,9 @@ class MatchState:
     verdict: str | None = None  # "H0" / "H1"
     finished: bool = False  # the tournament is over (SPRT verdict, all rounds played or stopped)
     interrupted: bool = False  # stopped with ctrl+c - fastchess doesn't print final results then
+    pausing: bool = False  # finishing the running game pairs before pausing (patched fastchess, see run-match.sh)
+    paused: bool = False  # paused after the running game pairs - can be resumed (run-match.sh --resume)
+    resumes: int = 0  # times a paused or interrupted match was resumed (the file holds every session)
     reports: list[Report] = field(default_factory=list)
     endings: Counter = field(default_factory=Counter)
     # results from dev's point of view: "W"/"D"/"L" per colour
@@ -88,6 +91,11 @@ class MatchState:
         stripped = line.strip()
         if not stripped:
             return
+
+        # a resumed match: fastchess appends to the results file of the paused one
+        if self.finished and self.verdict is None and stripped.startswith(("Loading config file", "Started game")):
+            self.finished = self.paused = self.interrupted = self.pausing = False
+            self.resumes += 1
 
         if match := _INFO.match(stripped):
             self.info[match.group(1).strip()] = match.group(2).strip()
@@ -114,6 +122,15 @@ class MatchState:
         if match := _SPRT_DONE.search(stripped):
             self._flush()
             self.verdict = match.group(1)
+            self.finished = True
+            return
+        if stripped.startswith("Pausing:"):
+            self.pausing = True
+            return
+        if stripped.startswith("Tournament was paused"):
+            self._flush()
+            self.paused = True
+            self.pausing = False
             self.finished = True
             return
         if stripped.startswith("Tournament was interrupted"):

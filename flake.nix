@@ -35,11 +35,18 @@
         build-system = [ pkgs.python3Packages.setuptools ];
         dependencies = [ pkgs.python3Packages.rich ];
       };
+
+      # fastchess that can pause a match: on SIGUSR1 it finishes the running game pairs, saves the match and stops,
+      # so it can be resumed later (tests/fastchess/run-match.sh: ctrl-c pauses, --resume continues)
+      fastchess = pkgs: pkgs.fastchess.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./tests/fastchess/patches/fastchess-pause.patch ];
+      });
     in
     {
       packages = forAllSystems (pkgs: {
         meltdown-datagen = datagen pkgs;
         meltdown-match = match pkgs;
+        fastchess = fastchess pkgs;
       });
 
       devShells = forAllSystems (pkgs:
@@ -63,7 +70,7 @@
               (pkgs.python3.withPackages (ps: [ ps.rich ]))
               (datagen pkgs) # meltdown-datagen on the PATH
               (match pkgs) # meltdown-match on the PATH
-              pkgs.fastchess
+              (fastchess pkgs) # with pausing - see above
               pkgs.jq # tests/fastchess/run-match.sh
               meltune.packages.${pkgs.stdenv.hostPlatform.system}.default # tuner/scripts: meltune tune|spsa
             ];

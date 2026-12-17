@@ -32,6 +32,28 @@ engines. In the results the engines are named after their branch or ref.
 The results are written to the `outputs` directory. Each opening is played twice (once from each
 side) and the result is reported with pentanomial statistics from dev's view.
 
+### Pausing and resuming
+
+A match can be split over several sessions, eg. an LTC test over a few evenings:
+
+```
+./tests/fastchess/run-match.sh main -d        # ctrl-c: pause
+./tests/fastchess/run-match.sh --resume -d    # continue the newest paused match
+./tests/fastchess/run-match.sh --resume tests/fastchess/outputs/results_<name>.txt
+```
+
+`ctrl-c` pauses the match: no new game pairs are started, the running ones are played to the end, and
+fastchess saves the match and stops - no game is lost. A second `ctrl-c` stops at once (the running
+games are dropped, the match can still be resumed). `--resume` continues with the same engines,
+settings, statistics and the next openings, and appends to the same results and games files. The
+engines are copied next to the results for that (`outputs/engines_<name>`), so building other
+engines meanwhile is fine - they're deleted with the saved match (`state_<name>.json`) when the
+match is finished.
+
+Pausing needs the fastchess of the nix dev shell, which is patched for it
+(`patches/fastchess-pause.patch`, SIGUSR1 pauses). With another fastchess `ctrl-c` stops at once,
+and the match can be resumed in the same way.
+
 ### Configs
 
 The settings are taken from a config in `configs/`, chosen with `-c/--config` (default: `sprt`):
@@ -67,8 +89,8 @@ With the nix dev shell (`nix develop`) `meltdown-match` is already on the PATH. 
 `pip install -e tests/fastchess/dashboard` (requires python 3.10+ and installs rich).
 
 The stats are taken from fastchess' reports, which are printed every 10 game pairs. Following a file
-can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` stops the match
-as usual - note that fastchess doesn't print final results when interrupted, so the last report is shown.
+can be stopped with `ctrl-c` without stopping the match. With `--dashboard`, `ctrl-c` pauses or stops the
+match (see above) - fastchess doesn't print final results then, so the last report is shown.
 When the match is over the result is printed below the dashboard in a few plain lines.
 
 ### Guidelines
