@@ -1,5 +1,4 @@
-# magic number generator - not built by default: 'meson compile -C .build magics'
+# magic number generator - built instead of the engine with -Dmagics=true (see magics/scripts/build.sh)
 executable('magics',
            'main.cpp',
-           build_by_default: false,
            dependencies: [meltdown_dep])

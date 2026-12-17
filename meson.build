@@ -49,8 +49,11 @@ if host_machine.system() == 'windows'
   add_project_link_arguments('-static', language: 'cpp')
 endif
 
+# build the magic number generator instead of meltdown engine
+if get_option('magics') == true
+  subdir('magics')
 # build tuner instead of meltdown engine
-if get_option('tuning') == true
+elif get_option('tuning') == true
   add_project_arguments('-DTUNING', '-DMELTUNE_TRACING', language : 'cpp')
   subdir('tuner')
 
@@ -68,8 +71,6 @@ else
   if get_option('unit-tests')
     subdir('tests')
   endif
-
-  subdir('magics')
 endif
 
 
