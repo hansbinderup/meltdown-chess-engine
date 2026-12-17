@@ -35,17 +35,29 @@ meltdown-datagen merge datagen/data/<run> -o datagen/data/meltdown-5m.book
 meltdown-datagen stats datagen/data/meltdown-5m.book --reference tuner/training-data/lichess-big3-resolved.book
 ```
 
+### Rescoring
+
+When the engine gets stronger, a book doesn't have to be generated again: `rescore` searches every position with the current engine and replaces its score. The game results stay as they were. The scores are used by the tuner's `--lambda` blending (eg. `--lambda 0.5`), so rescoring only changes a tune that blends scores.
+
+```
+meltdown-datagen rescore datagen/data/meltdown-5m.book -o datagen/data/meltdown-5m-v2.book --nodes 20000
+```
+
+Each position gets a fresh search (empty hash), so the score doesn't depend on the other positions. The output is grouped by worker, so merge or shuffle it if the order matters. The engine command is `meltdown-chess-engine rescore input=<book> output=<book> nodes=20000 [part=0 parts=1]`.
+
 Useful `run` options:
 
 ```
 -j, --workers            engine processes (default: cores - 1)
 -n, --positions          stop after this many positions
---min-nodes/--max-nodes  soft node limit per move - picked randomly per game (default: 3000-10000)
+--min-nodes/--max-nodes  soft node limit per move - picked randomly per game (default: 20000)
 --nodes                  fixed node limit per move
 --positions-per-game     max positions kept per game (default: 10)
---frc                    percent of games starting from a random Chess960 position (default: 0)
---dfrc                   percent of those where black gets another setup than white (default: 0)
---draw-keep              percent of the kept positions written for drawn games, 0-100 (default: 75)
+--frc                    percent of games starting from a random Chess960 position (default: 40)
+--dfrc                   percent of those where black gets another setup than white (default: 50)
+--draw-keep              percent of the kept positions written for drawn games, 0-100 (default: 100)
+--draw-share             max percent of drawn positions in the output, 100 = no limit (default: 20)
+--min-ply                skip positions before this ply, random moves included (default: 16)
 --phase-balance          strength of the game phase balancing of the kept positions, 0-100 (default: 100)
 --syzygy                 syzygy path - endgames are ended with the exact tablebase result
 --seed                   base seed - worker i uses seed + i (runs are reproducible)
@@ -77,7 +89,7 @@ Games pass through the middle game phases quickly, as trades remove 2-8 phase po
 
 ### Draw rate
 
-Self-play between equal engines from balanced openings draws a lot: ~36% of the games, where lichess-big3-resolved has ~20% drawn positions. A wider opening limit, longer or stricter draw adjudication and a different node limit for each side all left it at 36-41% (320 games each). Drawn games therefore keep fewer positions: `--draw-keep 75` (the default) writes 75% of the usual sample for a drawn game, which gives ~31% drawn positions. It costs ~10% of the positions per second. The dashboard's result shares count positions, the game count is shown beside them.
+Self-play between equal engines from balanced openings draws a lot: ~36% of the games at 3-10k nodes, where lichess-big3-resolved has ~20% drawn positions. A wider opening limit, longer or stricter draw adjudication and a different node limit for each side all left it at 36-41% (320 games each). With 20k nodes it was ~55% in a first test (100 games). Extra draws shrink the tuned evaluation and cost Elo in SPRTs, so drawn games only write positions while the drawn share of the output stays at or below `--draw-share` (default 20, lichess-big3's share). This holds whatever the draw rate is; `--draw-keep` still thins drawn games by a fixed fraction if wanted. The dashboard's result shares count positions, the game count is shown beside them.
 
 ## Is the data any good?
 

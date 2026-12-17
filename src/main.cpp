@@ -1,6 +1,7 @@
 #include "interface/uci_handler.h"
 #include "tools/bench.h"
 #include "tools/datagen.h"
+#include "tools/rescore.h"
 
 int main(int argc, char** argv)
 {
@@ -17,6 +18,19 @@ int main(int argc, char** argv)
         }
 
         return tools::Datagen::run(config);
+    }
+
+    /* rescore <key=value>... -> see tools::RescoreConfig */
+    if (args.size() >= 2 && std::strcmp(args[1], "rescore") == 0) {
+        tools::RescoreConfig config;
+        for (const auto arg : args.subspan(2)) {
+            if (const auto invalid = config.parse(arg)) {
+                fmt::println(stderr, "invalid rescore argument: {}", *invalid);
+                return 1;
+            }
+        }
+
+        return tools::Rescore::run(config);
     }
 
     for (const auto arg : args) {

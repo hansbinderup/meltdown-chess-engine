@@ -41,10 +41,12 @@ class RunConfig:
     seed: int
     hash_mb: int
     syzygy: str | None
-    frc_percent: int = 0
-    dfrc_percent: int = 0
+    frc_percent: int = 40
+    dfrc_percent: int = 50
     phase_balance: int = 100
-    draw_keep: int = 75
+    draw_keep: int = 100
+    draw_share: int = 20
+    min_ply: int = 16
 
     def worker_command(self, worker: int) -> list[str]:
         command = [
@@ -61,6 +63,8 @@ class RunConfig:
             f"dfrc={self.dfrc_percent}",
             f"balance={self.phase_balance}",
             f"drawkeep={self.draw_keep}",
+            f"drawshare={self.draw_share}",
+            f"minply={self.min_ply}",
         ]
         if self.syzygy:
             command.append(f"syzygy={self.syzygy}")
