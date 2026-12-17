@@ -10,46 +10,46 @@ using WeightTable = std::array<TermScore, T>;
 #define TERM_LIST(TERM)                 \
     TERM(tempoScore, 1)                 \
     TERM(pieceValues, 6)                \
-    TERM(doublePawnPenalty, 1)          \
-    TERM(isolatedPawnPenalty, 1)        \
-    TERM(protectedPawnScore, 8)         \
-    TERM(passedPawnBonus, 8)            \
+    TERM(doublePawnPenalty, 3)          \
+    TERM(isolatedPawnPenalty, 3)        \
+    TERM(protectedPawnScore, 24)        \
+    TERM(passedPawnBonus, 24)           \
     TERM(freePassedPawnBonus, 8)        \
     TERM(protectedPassedPawnBonus, 8)   \
     TERM(passersOurKingDistance, 8)     \
     TERM(passersTheirKingDistance, 8)   \
-    TERM(passerCandidateDefended, 8)    \
-    TERM(passerCandidateUndefended, 8)  \
+    TERM(passerCandidateDefended, 24)   \
+    TERM(passerCandidateUndefended, 24) \
     TERM(pawnSquareRuleBonus, 1)        \
     TERM(kingShelter, 128)              \
-    TERM(kingStorm, 64)                 \
-    TERM(pawnPhalanxScore, 1)           \
-    TERM(rookFileBonus, 2)              \
+    TERM(kingStorm, 192)                \
+    TERM(pawnPhalanxScore, 3)           \
+    TERM(rookFileBonus, 6)              \
     TERM(rook7thRankBonus, 1)           \
-    TERM(queenFileBonus, 2)             \
-    TERM(knightMobilityScore, 9)        \
+    TERM(queenFileBonus, 6)             \
+    TERM(knightMobilityScore, 27)       \
     TERM(knightOutpostScore, 4)         \
     TERM(knightShelterBonus, 1)         \
-    TERM(bishopMobilityScore, 14)       \
+    TERM(bishopMobilityScore, 42)       \
     TERM(bishopOutpostScore, 4)         \
     TERM(bishopShelterBonus, 1)         \
     TERM(badBishopScore, 9)             \
     TERM(bishopLongDiagScore, 1)        \
-    TERM(rookMobilityScore, 15)         \
-    TERM(queenMobilityScore, 28)        \
+    TERM(rookMobilityScore, 45)         \
+    TERM(queenMobilityScore, 84)        \
     TERM(queenDiscoveredAttackScore, 1) \
     TERM(kingVirtualMobilityScore, 28)  \
     TERM(kingAttackPawn, 1)             \
     TERM(bishopPairScore, 1)            \
-    TERM(pawnAttacks, 5)                \
-    TERM(knightAttacks, 5)              \
-    TERM(bishopAttacks, 5)              \
-    TERM(rookAttacks, 5)                \
-    TERM(queenAttacks, 5)               \
+    TERM(pawnAttacks, 15)               \
+    TERM(knightAttacks, 15)             \
+    TERM(bishopAttacks, 15)             \
+    TERM(rookAttacks, 15)               \
+    TERM(queenAttacks, 15)              \
     TERM(pawnPushThreats, 6)            \
     TERM(hangingPieces, 5)              \
     TERM(restrictedSquares, 1)          \
-    TERM(backwardPawnPenalty, 2)        \
+    TERM(backwardPawnPenalty, 6)        \
     TERM(rookBehindPassedPawn, 2)       \
     TERM(blockedPassedPawn, 8)          \
     TERM(safetyAttackers, 5)            \

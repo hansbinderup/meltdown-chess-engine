@@ -42,6 +42,11 @@
         MELTUNE_TRACE(s_complexityTrace.weightName[0] += multi;) \
     }
 
+/* terms bucketed by the king wings (see getKingWingBucket) - the table holds one set of values per bucket */
+#define KING_WING_INDEX(weightName, index) ((index) + s_terms.weightName.size() / s_kingWingBuckets * kingWing)
+#define ADD_SCORE_WING_INDEXED(weightName, index) ADD_SCORE_INDEXED(weightName, KING_WING_INDEX(weightName, index))
+#define ADD_SCORE_WING_MULTI_INDEXED(weightName, multi, index) ADD_SCORE_MULTI_INDEXED(weightName, multi, KING_WING_INDEX(weightName, index))
+
 /* helper for single index tables */
 #define ADD_SCORE(weightName) ADD_SCORE_INDEXED(weightName, 0)
 #define ADD_SCORE_MULTI(weightName, multi) ADD_SCORE_MULTI_INDEXED(weightName, multi, 0)
@@ -177,6 +182,30 @@ static inline void registerAttacks(TermContext& ctx, uint64_t attacks, uint64_t 
     }
 }
 
+/* king wing bucket - the same for both players, so it can't break the symmetry of the evaluation
+ * pawn storms, pawn structure, passers, mobility, threats and open files change value with where the
+ * kings stand, eg. storming pawns are worth more when the kings castled on opposite wings
+ *   0: both kings on the same wing, 1: kings on opposite wings, 2: a king in the centre (files d-e)
+ * NOTE: only uses the kings, so it can be used by the king-pawn cache terms */
+constexpr size_t s_kingWingBuckets { 3 };
+
+[[nodiscard]] static inline uint8_t getKingWingBucket(const BitBoard& board)
+{
+    const auto getWing = [](uint64_t king) {
+        const int file = utils::lsbToPosition(king) % 8;
+        return file <= 2 ? 0 : (file <= 4 ? 1 : 2);
+    };
+
+    const int whiteWing = getWing(board.pieces[WhiteKing]);
+    const int blackWing = getWing(board.pieces[BlackKing]);
+
+    if (whiteWing == 1 || blackWing == 1) {
+        return 2;
+    }
+
+    return whiteWing == blackWing ? 0 : 1;
+}
+
 template<Player player>
 static inline TermScore getTempoScore(const BitBoard& board)
 {
@@ -201,6 +230,7 @@ static inline TermScore getTempoScore(const BitBoard& board)
 template<Player player>
 static inline TermScore getKingShelterScore(const BitBoard& board)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
@@ -245,7 +275,7 @@ static inline TermScore getKingShelterScore(const BitBoard& board)
         /* their pawn is blocked when it stands right in front of our closest pawn */
         const bool blocked = ours && theirs && (utils::pushForwardFromPos<player>(ourPawnPos) & board.pieces[theirPawn] & fileMask);
         const int mirroredFile = std::min(file, 7 - file);
-        ADD_SCORE_INDEXED(kingStorm, blocked * 32 + mirroredFile * 8 + theirDistance);
+        ADD_SCORE_WING_INDEXED(kingStorm, blocked * 32 + mirroredFile * 8 + theirDistance);
     }
 
     return score;
@@ -255,6 +285,7 @@ static inline TermScore getKingShelterScore(const BitBoard& board)
 template<Player player>
 static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourPawn = player == PlayerWhite ? WhitePawn : BlackPawn;
@@ -293,11 +324,11 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
 
         const auto doubledPawns = std::popcount(ourPawns & core::s_fileMaskTable[pos]);
         if (doubledPawns > 1)
-            ADD_SCORE(doublePawnPenalty);
+            ADD_SCORE_WING_INDEXED(doublePawnPenalty, 0);
 
         const uint64_t neighbours = ourPawns & core::s_isolationMaskTable[pos];
         if (neighbours == 0) {
-            ADD_SCORE(isolatedPawnPenalty);
+            ADD_SCORE_WING_INDEXED(isolatedPawnPenalty, 0);
         } else {
             /* backward pawn -> all neighbours are ahead, so it can't be supported by them
              * and its stop square is controlled by an opponent pawn
@@ -306,18 +337,18 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
             const uint64_t stopSquare = utils::pushForwardFromPos<player>(pos);
             if (supporters == 0 && (stopSquare & ctx.pawnAttacks[opponent])) {
                 const bool semiOpen = (theirPawns & core::s_fileMaskTable[pos]) == 0;
-                ADD_SCORE_INDEXED(backwardPawnPenalty, semiOpen);
+                ADD_SCORE_WING_INDEXED(backwardPawnPenalty, semiOpen);
             }
         }
 
         /* apply score if pawn is protected by one of our own pawns */
         if (square & ctx.pawnAttacks[player]) {
-            ADD_SCORE_INDEXED(protectedPawnScore, row);
+            ADD_SCORE_WING_INDEXED(protectedPawnScore, row);
         }
 
         /* phalanx pawns -> two or more pawns adjacent */
         if (square & phalanxMask) {
-            ADD_SCORE(pawnPhalanxScore);
+            ADD_SCORE_WING_INDEXED(pawnPhalanxScore, 0);
         }
 
         /* passed pawn terms
@@ -329,7 +360,7 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
             ctx.passedPawns[player] |= square;
 
             /* always apply bonus to passeds pawn */
-            ADD_SCORE_INDEXED(passedPawnBonus, row);
+            ADD_SCORE_WING_INDEXED(passedPawnBonus, row);
 
             /* king pawn distance score -> apply score based on distance to our/their king */
             const uint8_t ourKingDistance = utils::absoluteDistance(pos, ourKingPos);
@@ -350,9 +381,9 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
             if (!leftovers && std::popcount(pushedDefenders) >= std::popcount(pushedThreats)) {
                 const bool defended = std::popcount(defenders) >= std::popcount(threats);
                 if (defended) {
-                    ADD_SCORE_INDEXED(passerCandidateDefended, row);
+                    ADD_SCORE_WING_INDEXED(passerCandidateDefended, row);
                 } else {
-                    ADD_SCORE_INDEXED(passerCandidateUndefended, row);
+                    ADD_SCORE_WING_INDEXED(passerCandidateUndefended, row);
                 }
             }
         }
@@ -364,6 +395,7 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
 template<Player player>
 static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourKnight = player == PlayerWhite ? WhiteKnight : BlackKnight;
@@ -396,7 +428,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
-        ADD_SCORE_INDEXED(knightMobilityScore, mobilityCount);
+        ADD_SCORE_WING_INDEXED(knightMobilityScore, mobilityCount);
 
         registerAttacks<player, Knight>(ctx, attacks, moves);
 
@@ -414,6 +446,7 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
 template<Player player>
 static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourBishops = player == PlayerWhite ? WhiteBishop : BlackBishop;
@@ -453,7 +486,7 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
-        ADD_SCORE_INDEXED(bishopMobilityScore, mobilityCount);
+        ADD_SCORE_WING_INDEXED(bishopMobilityScore, mobilityCount);
 
         /* bad bishop -> our pawns on the bishop's color that are rammed by their pawns (can't move away) */
         const uint64_t coloredSquares = square & s_lightSquares ? s_lightSquares : s_darkSquares;
@@ -481,6 +514,7 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
 template<Player player>
 static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourRooks = player == PlayerWhite ? WhiteRook : BlackRook;
@@ -511,14 +545,14 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
-        ADD_SCORE_INDEXED(rookMobilityScore, mobilityCount);
+        ADD_SCORE_WING_INDEXED(rookMobilityScore, mobilityCount);
 
         registerAttacks<player, Rook>(ctx, attacks, moves);
 
         /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
         if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {
             const bool open = (theirPawns & core::s_fileMaskTable[pos]) == 0;
-            ADD_SCORE_INDEXED(rookFileBonus, open);
+            ADD_SCORE_WING_INDEXED(rookFileBonus, open);
         }
 
         if (square & row7Mask) {
@@ -548,6 +582,7 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
 template<Player player>
 static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Piece ourQueens = player == PlayerWhite ? WhiteQueen : BlackQueen;
@@ -575,12 +610,12 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
         /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
         if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {
             const bool open = (theirPawns & core::s_fileMaskTable[pos]) == 0;
-            ADD_SCORE_INDEXED(queenFileBonus, open);
+            ADD_SCORE_WING_INDEXED(queenFileBonus, open);
         }
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
-        ADD_SCORE_INDEXED(queenMobilityScore, mobilityCount);
+        ADD_SCORE_WING_INDEXED(queenMobilityScore, mobilityCount);
 
         const uint64_t discoveredAttacks = attackgen::getDiscoveredAttacks<player>(board, pos);
         if (discoveredAttacks != 0) {
@@ -619,6 +654,7 @@ static inline TermScore getKingScore(const BitBoard& board, TermContext& ctx)
 template<Player player>
 static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext& ctx)
 {
+    const uint8_t kingWing = getKingWingBucket(board);
     TermScore score(0, 0);
 
     constexpr Player opponent = nextPlayer(player);
@@ -636,11 +672,11 @@ static inline TermScore getPieceAttacksScore(const BitBoard& board, TermContext&
         const int queenCount = std::popcount(board.pieces[piece] & ctx.pieceAttacks[player][Queen]);
 
         const auto colorlessPiece = pieceToColorlessPiece<opponent>(piece);
-        ADD_SCORE_MULTI_INDEXED(pawnAttacks, pawnCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(knightAttacks, knightCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(bishopAttacks, bishopCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(rookAttacks, rookCount, colorlessPiece);
-        ADD_SCORE_MULTI_INDEXED(queenAttacks, queenCount, colorlessPiece);
+        ADD_SCORE_WING_MULTI_INDEXED(pawnAttacks, pawnCount, colorlessPiece);
+        ADD_SCORE_WING_MULTI_INDEXED(knightAttacks, knightCount, colorlessPiece);
+        ADD_SCORE_WING_MULTI_INDEXED(bishopAttacks, bishopCount, colorlessPiece);
+        ADD_SCORE_WING_MULTI_INDEXED(rookAttacks, rookCount, colorlessPiece);
+        ADD_SCORE_WING_MULTI_INDEXED(queenAttacks, queenCount, colorlessPiece);
 
         /* hanging pieces -> pieces we attack that are not defended */
         const int hangingCount = std::popcount(board.pieces[piece] & ctx.threats[player] & ~ctx.attacked[opponent]);
