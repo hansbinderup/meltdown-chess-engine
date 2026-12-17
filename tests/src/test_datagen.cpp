@@ -91,6 +91,9 @@ void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent, uint
     config.dfrcPercent = dfrcPercent;
     config.phaseBalancePercent = phaseBalancePercent;
 
+    /* the draw share limit can write nothing for a single drawn game - this tests the output, not the balancing */
+    config.maxDrawPercent = 100;
+
     REQUIRE(tools::Datagen::run(config) == 0);
 
     std::ifstream file(output);
