@@ -29,6 +29,21 @@ current working tree (including uncommitted changes). Refs are built from a temp
 so the current checkout is never touched. Leave out both versions to reuse the previously built
 engines. In the results the engines are named after their branch or ref.
 
+#### Other engines
+
+Downloaded engines (or any other UCI engine) are played with `--base-engine` / `--dev-engine`, which take
+the path to an executable or a command on `PATH`:
+
+```
+./tests/fastchess/run-match.sh --base-engine ~/engines/stash           # the working tree against stash
+./tests/fastchess/run-match.sh --base-engine ~/engines/stash v1.9      # meltdown v1.9 against stash
+./tests/fastchess/run-match.sh -c release-stc --dev-engine stockfish --base-engine ~/engines/stash
+```
+
+The remaining meltdown side is the one version given (the working tree if left out). Other engines are run
+from their own directory, so files next to them (eg. networks) are found, are named after their file and
+don't get a bench. The `Hash` and `Threads` options are sent to both engines.
+
 The results are written to the `outputs` directory. Each opening is played twice (once from each
 side) and the result is reported with pentanomial statistics from dev's view.
 
