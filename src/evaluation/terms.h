@@ -63,11 +63,11 @@ using WeightTable = std::array<TermScore, T>;
     TERM(complexityPawnFlanks, 1)       \
     TERM(complexityPawnEndgame, 1)      \
     TERM(complexityOffset, 1)           \
-    TERM(psqtPawns, 64)                 \
-    TERM(psqtKnights, 64)               \
-    TERM(psqtBishops, 64)               \
-    TERM(psqtRooks, 64)                 \
-    TERM(psqtQueens, 64)                \
+    TERM(psqtPawns, 256)                \
+    TERM(psqtKnights, 256)              \
+    TERM(psqtBishops, 256)              \
+    TERM(psqtRooks, 256)                \
+    TERM(psqtQueens, 256)               \
     TERM(psqtKings, 64)
 
 #define WEIGHT(name, size) \
