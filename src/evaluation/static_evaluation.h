@@ -46,6 +46,10 @@ public:
 
         auto ctx = prepareContext(board);
 
+        /* king relative piece-square tables - kept up to date by make move */
+        score += board.psqt[PlayerWhite];
+        score -= board.psqt[PlayerBlack];
+
         /* terms that are not using ctx */
         APPLY_SCORE(getTempoScore, board);
 

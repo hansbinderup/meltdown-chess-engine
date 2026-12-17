@@ -4,6 +4,7 @@
 #include "core/bit_board.h"
 #include "core/mask_tables.h"
 #include "evaluation/generated/tuned_terms.h"
+#include "evaluation/psqt.h"
 #include "evaluation/term_tracer.h"
 #include "movegen/bishops.h"
 #include "movegen/kings.h"
@@ -41,6 +42,10 @@
         complexity += s_terms.weightName[0] * multi;             \
         MELTUNE_TRACE(s_complexityTrace.weightName[0] += multi;) \
     }
+
+/* only traces the term - for terms that are scored elsewhere (eg. the incremental piece-square tables) */
+#define TRACE_INDEXED(weightName, index) \
+    MELTUNE_TRACE(s_trace.weightName[index] += (player == PlayerWhite ? 1 : -1);)
 
 /* helper for single index tables */
 #define ADD_SCORE(weightName) ADD_SCORE_INDEXED(weightName, 0)
@@ -103,55 +108,6 @@ template<Player player>
         assert(piece >= BlackPawn);
         return static_cast<ColorlessPiece>(piece - BlackPawn);
     }
-}
-
-/* king buckets -> the piece-square tables of our pawns, knights, bishops, rooks and queens depend on
- * where our king is, so eg. a knight on f3 can score differently with our king castled short, castled
- * long or still in the center. Indexed by [bucket][square] (from our perspective):
- *   0: king on rank 1-2, files a-c (castled long)
- *   1: king on rank 1-2, files d-e (not castled)
- *   2: king on rank 1-2, files f-h (castled short)
- *   3: king on rank 3 or higher (endgame / king walk) */
-constexpr size_t s_kingBuckets { 4 };
-
-template<Player player>
-[[nodiscard]] static inline uint8_t getKingBucket(const BitBoard& board)
-{
-    constexpr Piece ourKing = player == PlayerWhite ? WhiteKing : BlackKing;
-    const auto kingPos = utils::relativePosition<player>(utils::lsbToPosition(board.pieces[ourKing]));
-    const int row = kingPos / 8;
-    const int file = kingPos % 8;
-
-    if (row >= 2) {
-        return 3;
-    }
-
-    return file <= 2 ? 0 : (file <= 4 ? 1 : 2);
-}
-
-/* their king's bucket -> a second set of piece-square tables depends on the file of their king, so
- * pieces and pawns can score by where they stand relative to the king they attack (eg. pawns and
- * knights on the king's wing). Indexed by [bucket][square] (from our perspective):
- *   0: their king on files a-c, 1: files d-e, 2: files f-h */
-constexpr size_t s_theirKingBuckets { 3 };
-
-template<Player player>
-[[nodiscard]] static inline uint8_t getTheirKingBucket(const BitBoard& board)
-{
-    constexpr Piece theirKing = player == PlayerWhite ? BlackKing : WhiteKing;
-    const int file = utils::lsbToPosition(board.pieces[theirKing]) % 8;
-
-    return file <= 2 ? 0 : (file <= 4 ? 1 : 2);
-}
-
-static_assert(s_terms.psqtKnights.size() == s_kingBuckets * 64, "psqt tables must have 64 squares per king bucket");
-static_assert(s_terms.theirKingKnights.size() == s_theirKingBuckets * 64, "their king tables must have 64 squares per bucket");
-
-/* index into a king bucketed piece-square table */
-template<Player player>
-[[nodiscard]] static inline size_t psqtIndex(uint8_t bucket, BoardPosition pos)
-{
-    return bucket * 64 + utils::relativePosition<player>(pos);
 }
 
 /* registers the attacks of a single piece in the context - used by the terms that consume ctx
@@ -281,15 +237,16 @@ static inline TermScore getStaticKingPawnScore(const BitBoard& board, TermContex
 
     const uint64_t phalanxMask = utils::moveLeft(ourPawns) | utils::moveRight(ourPawns);
 
-    const uint8_t kingBucket = getKingBucket<player>(board);
-    const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
+    MELTUNE_TRACE(const uint8_t kingBucket = getKingBucket<player>(board);)
+    MELTUNE_TRACE(const uint8_t theirKingBucket = getTheirKingBucket<player>(board);)
     utils::bitIterate(ourPawns, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
         const auto row = utils::relativeRow<player>(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Pawn);
-        ADD_SCORE_INDEXED(psqtPawns, psqtIndex<player>(kingBucket, pos));
-        ADD_SCORE_INDEXED(theirKingPawns, psqtIndex<player>(theirKingBucket, pos));
+        /* scored incrementally (see psqt.h) - only traced here */
+        TRACE_INDEXED(psqtPawns, psqtIndex<player>(kingBucket, pos));
+        TRACE_INDEXED(theirKingPawns, psqtIndex<player>(theirKingBucket, pos));
 
         const auto doubledPawns = std::popcount(ourPawns & core::s_fileMaskTable[pos]);
         if (doubledPawns > 1)
@@ -383,16 +340,17 @@ static inline TermScore getKnightScore(const BitBoard& board, TermContext& ctx)
     const uint64_t pawnShelters = utils::pushForward<player>(knights) & ourPawns;
     ADD_SCORE_MULTI(knightShelterBonus, std::popcount(pawnShelters));
 
-    const uint8_t kingBucket = getKingBucket<player>(board);
-    const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
+    MELTUNE_TRACE(const uint8_t kingBucket = getKingBucket<player>(board);)
+    MELTUNE_TRACE(const uint8_t theirKingBucket = getTheirKingBucket<player>(board);)
     utils::bitIterate(knights, [&](BoardPosition pos) {
         const uint64_t attacks = movegen::getKnightMoves(pos);
         const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Knight);
-        ADD_SCORE_INDEXED(psqtKnights, psqtIndex<player>(kingBucket, pos));
-        ADD_SCORE_INDEXED(theirKingKnights, psqtIndex<player>(theirKingBucket, pos));
+        /* scored incrementally (see psqt.h) - only traced here */
+        TRACE_INDEXED(psqtKnights, psqtIndex<player>(kingBucket, pos));
+        TRACE_INDEXED(theirKingKnights, psqtIndex<player>(theirKingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -440,16 +398,17 @@ static inline TermScore getBishopScore(const BitBoard& board, TermContext& ctx)
     if (amntBishops >= 2)
         ADD_SCORE(bishopPairScore)
 
-    const uint8_t kingBucket = getKingBucket<player>(board);
-    const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
+    MELTUNE_TRACE(const uint8_t kingBucket = getKingBucket<player>(board);)
+    MELTUNE_TRACE(const uint8_t theirKingBucket = getTheirKingBucket<player>(board);)
     utils::bitIterate(bishops, [&](BoardPosition pos) {
         const uint64_t attacks = movegen::getBishopMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
         const uint64_t square = utils::positionToSquare(pos);
 
         ADD_SCORE_INDEXED(pieceValues, Bishop);
-        ADD_SCORE_INDEXED(psqtBishops, psqtIndex<player>(kingBucket, pos));
-        ADD_SCORE_INDEXED(theirKingBishops, psqtIndex<player>(theirKingBucket, pos));
+        /* scored incrementally (see psqt.h) - only traced here */
+        TRACE_INDEXED(psqtBishops, psqtIndex<player>(kingBucket, pos));
+        TRACE_INDEXED(theirKingBishops, psqtIndex<player>(theirKingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -498,16 +457,17 @@ static inline TermScore getRookScore(const BitBoard& board, TermContext& ctx)
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
-    const uint8_t kingBucket = getKingBucket<player>(board);
-    const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
+    MELTUNE_TRACE(const uint8_t kingBucket = getKingBucket<player>(board);)
+    MELTUNE_TRACE(const uint8_t theirKingBucket = getTheirKingBucket<player>(board);)
     utils::bitIterate(rooks, [&](BoardPosition pos) {
         const uint64_t square = utils::positionToSquare(pos);
         const uint64_t attacks = movegen::getRookMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
 
         ADD_SCORE_INDEXED(pieceValues, Rook);
-        ADD_SCORE_INDEXED(psqtRooks, psqtIndex<player>(kingBucket, pos));
-        ADD_SCORE_INDEXED(theirKingRooks, psqtIndex<player>(theirKingBucket, pos));
+        /* scored incrementally (see psqt.h) - only traced here */
+        TRACE_INDEXED(psqtRooks, psqtIndex<player>(kingBucket, pos));
+        TRACE_INDEXED(theirKingRooks, psqtIndex<player>(theirKingBucket, pos));
 
         /* update mobility score based on possible moves that are not attacked by their pawns */
         const int mobilityCount = std::popcount(moves & ~theirPawnAttacks);
@@ -561,16 +521,17 @@ static inline TermScore getQueenScore(const BitBoard& board, TermContext& ctx)
     constexpr Player opponent = nextPlayer(player);
     const uint64_t theirPawnAttacks = ctx.pawnAttacks[opponent];
 
-    const uint8_t kingBucket = getKingBucket<player>(board);
-    const uint8_t theirKingBucket = getTheirKingBucket<player>(board);
+    MELTUNE_TRACE(const uint8_t kingBucket = getKingBucket<player>(board);)
+    MELTUNE_TRACE(const uint8_t theirKingBucket = getTheirKingBucket<player>(board);)
     utils::bitIterate(queens, [&](BoardPosition pos) {
         const uint64_t attacks
             = movegen::getBishopMoves(pos, board.occupation[Both]) | movegen::getRookMoves(pos, board.occupation[Both]);
         const uint64_t moves = attacks & ~board.occupation[player];
 
         ADD_SCORE_INDEXED(pieceValues, Queen);
-        ADD_SCORE_INDEXED(psqtQueens, psqtIndex<player>(kingBucket, pos));
-        ADD_SCORE_INDEXED(theirKingQueens, psqtIndex<player>(theirKingBucket, pos));
+        /* scored incrementally (see psqt.h) - only traced here */
+        TRACE_INDEXED(psqtQueens, psqtIndex<player>(kingBucket, pos));
+        TRACE_INDEXED(theirKingQueens, psqtIndex<player>(theirKingBucket, pos));
 
         /* file without our pawns -> index 0: semi open (their pawns only), index 1: open (no pawns) */
         if ((ourPawns & core::s_fileMaskTable[pos]) == 0) {

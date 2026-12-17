@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/board_defs.h"
+#include "evaluation/term_score.h"
 #include "magic_enum/magic_enum.hpp"
 #include <array>
 #include <cstdint>
@@ -156,4 +157,10 @@ struct BitBoard {
     /* hashes for the current position */
     uint64_t hash {};
     uint64_t kpHash {};
+
+    /* king relative piece-square sums of each player and the king buckets they were computed with
+     * updated incrementally by make move (see evaluation/psqt.h) */
+    std::array<evaluation::TermScore, magic_enum::enum_count<Player>()> psqt {};
+    std::array<uint8_t, magic_enum::enum_count<Player>()> psqtBuckets {};
+    std::array<uint8_t, magic_enum::enum_count<Player>()> psqtTheirBuckets {};
 };
