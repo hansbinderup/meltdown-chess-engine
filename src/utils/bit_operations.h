@@ -135,4 +135,9 @@ constexpr inline bool isKing(Piece piece)
     return piece == WhiteKing || piece == BlackKing;
 }
 
+constexpr inline bool isPawn(Piece piece)
+{
+    return piece == WhitePawn || piece == BlackPawn;
+}
+
 }

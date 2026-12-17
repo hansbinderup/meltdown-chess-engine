@@ -37,7 +37,7 @@ public:
         const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation(player));
 
         const Score kpCorrection = getEntry<player>(board.kpHash);
-        const Score materialCorrection = getEntry<player>(core::generateMaterialHash(board));
+        const Score materialCorrection = getEntry<player>(board.materialHash);
         const Score threatCorrection = getEntry<player>(threatKey);
         const Score nonPawnCorrection = getEntry<player>(nonPawnKey<PlayerWhite>(board)) + getEntry<player>(nonPawnKey<PlayerBlack>(board));
 
@@ -57,7 +57,7 @@ public:
         const uint64_t threatKey = core::splitMixHash(board.attacks[opponent] & board.occupation(player));
 
         updateEntry<player>(board.kpHash, score, eval, depth);
-        updateEntry<player>(core::generateMaterialHash(board), score, eval, depth);
+        updateEntry<player>(board.materialHash, score, eval, depth);
         updateEntry<player>(threatKey, score, eval, depth);
         updateEntry<player>(nonPawnKey<PlayerWhite>(board), score, eval, depth);
         updateEntry<player>(nonPawnKey<PlayerBlack>(board), score, eval, depth);

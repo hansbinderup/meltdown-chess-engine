@@ -84,6 +84,15 @@ MELTDOWN_ALWAYS_INLINE constexpr static inline void hashPiece(Piece piece, Board
     hash ^= s_pieceHashTable[piece][pos];
 }
 
+/* the material hash keys each piece by its count instead of its square
+ * NOTE: kings are always present and are not part of it */
+MELTDOWN_ALWAYS_INLINE constexpr static inline void hashMaterial(Piece piece, uint8_t oldCount, uint8_t newCount, uint64_t& hash)
+{
+    if (!utils::isKing(piece)) {
+        hash ^= s_pieceHashTable[piece][oldCount] ^ s_pieceHashTable[piece][newCount];
+    }
+}
+
 constexpr static inline void hashEnpessant(BoardPosition pos, uint64_t& hash)
 {
     hash ^= s_enpessantHashTable[pos];

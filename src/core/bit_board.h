@@ -201,6 +201,7 @@ struct BitBoard {
     /* hashes for the current position */
     uint64_t hash {};
     uint64_t kpHash {};
+    uint64_t materialHash {};
 
 private:
     static constexpr uint8_t s_pieceTypes = magic_enum::enum_count<ColorlessPiece>();
