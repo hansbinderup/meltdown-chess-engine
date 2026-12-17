@@ -28,6 +28,7 @@
     TUNABLE(nmpReductionDivisor, uint8_t, 3, 2, 8, 1)               \
     TUNABLE(nmpEvalDivisor, Score, 200, 100, 400, 20)               \
     TUNABLE(razorMargin, Score, 200, 100, 400, 20)                  \
+    TUNABLE(probcutMargin, Score, 200, 80, 400, 15)                 \
     TUNABLE(lmpBase, uint8_t, 3, 1, 8, 1)                           \
     TUNABLE(fpBase, Score, 80, 0, 200, 10)                          \
     TUNABLE(fpMargin, Score, 80, 20, 200, 10)                       \
@@ -67,6 +68,8 @@ namespace spsa {
 constexpr inline uint8_t rfpDepthLimit = 8;
 constexpr inline uint8_t nmpDepthLimit = 3; /* minimum depth */
 constexpr inline uint8_t razorDepthLimit = 3;
+constexpr inline uint8_t probcutDepthLimit = 5; /* minimum depth */
+constexpr inline uint8_t probcutReduction = 3; /* probcut searches at depth - probcutReduction */
 constexpr inline uint8_t iirDepthLimit = 4; /* minimum depth */
 constexpr inline uint8_t lmpDepthLimit = 8;
 constexpr inline uint8_t fpDepthLimit = 8;

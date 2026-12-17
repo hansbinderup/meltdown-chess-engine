@@ -296,6 +296,14 @@ public:
                         return score;
                     }
                 }
+
+                /* probcut: https://www.chessprogramming.org/ProbCut
+                 * a capture beating beta by a margin in a reduced search will most likely beat beta in a full search */
+                if (!isRoot && depth >= spsa::probcutDepthLimit && !scoreIsMate(beta)) {
+                    if (const auto probcutScore = probcut(board, depth, beta, cutNode, ttProbe, ttPv, m_stackItr->eval - correction)) {
+                        return probcutScore.value();
+                    }
+                }
             }
         }
 
@@ -469,7 +477,7 @@ public:
                 continue;
             }
 
-            m_stackItr->doubleExtensions = (m_stackItr - 1)->doubleExtensions + static_cast<uint8_t>(extension >= 2);
+            m_stackItr->doubleExtensions += static_cast<uint8_t>(extension >= 2);
 
             /* depth of the following searches including extensions */
             const uint8_t newDepth = static_cast<uint8_t>(depth - 1 + extension);
@@ -785,6 +793,56 @@ private:
         return bestScore;
     }
 
+    /* search the good captures with a qsearch and then a reduced search against a raised beta
+     * a capture beating the raised beta in both is expected to beat beta in a full depth search */
+    std::optional<Score> probcut(const BitBoard& board, uint8_t depth, Score beta, bool cutNode, std::optional<core::TtEntryData> ttProbe, bool ttPv, Score rawEval)
+    {
+        const Score probcutBeta = beta + spsa::probcutMargin;
+        const uint8_t probcutDepth = depth - spsa::probcutReduction;
+
+        /* the tt already tells that a search of this depth doesn't beat the raised beta */
+        if (ttProbe.has_value()
+            && ttProbe->score != s_noScore
+            && ttProbe->depth >= probcutDepth
+            && ttProbe->score < probcutBeta) {
+            return std::nullopt;
+        }
+
+        const auto ttMove = tryFetchTtMove(ttProbe);
+        MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+
+        while (const auto& moveOpt = picker.pickNextMove(board)) {
+            const auto move = moveOpt.value();
+
+            /* the capture must at least win the material missing to the raised beta */
+            if (!evaluation::SeeSwap::isGreaterThanMargin(board, move, probcutBeta - m_stackItr->eval)) {
+                continue;
+            }
+
+            if (!makeMove(board, move)) {
+                continue;
+            }
+
+            Score score = -quiesence<false>(m_stackItr->board, -probcutBeta, -probcutBeta + 1);
+
+            if (score >= probcutBeta) {
+                score = -zeroWindow(probcutDepth - 1, m_stackItr->board, -probcutBeta + 1, !cutNode);
+            }
+
+            undoMove();
+
+            if (isSearchStopped())
+                return std::nullopt;
+
+            if (score >= probcutBeta) {
+                core::TranspositionTable::writeEntry(m_stackItr->board.hash, score, rawEval, move, ttPv, probcutDepth, m_ply, core::TtBeta);
+                return score;
+            }
+        }
+
+        return std::nullopt;
+    }
+
     /*
      * null move pruning
      * https://www.chessprogramming.org/Null_Move_Pruning
@@ -854,6 +912,7 @@ private:
         m_stackItr->piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
         m_stackItr->board = std::move(newBoard);
         m_stackItr->excludedMove = movegen::nullMove();
+        m_stackItr->doubleExtensions = (m_stackItr - 1)->doubleExtensions;
 
         m_ply++;
 
