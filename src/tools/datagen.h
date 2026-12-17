@@ -45,8 +45,8 @@ struct DatagenConfig {
     uint64_t seed { 1 };
 
     /* soft node limit per move - picked randomly between min and max for each game */
-    uint64_t minNodes { 5000 };
-    uint64_t maxNodes { 5000 };
+    uint64_t minNodes { 20000 };
+    uint64_t maxNodes { 20000 };
 
     /* each side gets its own node limit (both picked between min and max) - games between engines of
      * different strength are decided more often, equal strength self-play draws a lot */
@@ -57,10 +57,10 @@ struct DatagenConfig {
     uint8_t maxRandomPlies { 10 };
 
     /* share of games (percent) that start from a random Chess960 position instead of the standard one */
-    uint8_t frcPercent { 0 };
+    uint8_t frcPercent { 40 };
 
     /* share of the Chess960 games (percent) where black gets another setup than white (double Chess960) */
-    uint8_t dfrcPercent { 0 };
+    uint8_t dfrcPercent { 50 };
 
     /* max amount of recorded positions for each game */
     uint16_t positionsPerGame { 10 };
@@ -71,10 +71,18 @@ struct DatagenConfig {
      * of their phase among all recorded positions so far) ^ strength, which flattens the distribution */
     uint8_t phaseBalancePercent { 100 };
 
-    /* share (percent) of the kept positions that is written for drawn games - self-play between equal
-     * engines draws ~36% of the games (lichess data has ~20%), and neither the opening limit, the
-     * adjudication nor uneven node limits move that much. Thinning the drawn games brings it to ~30% */
-    uint8_t drawKeepPercent { 75 };
+    /* share (percent) of the kept positions that is written for drawn games */
+    uint8_t drawKeepPercent { 100 };
+
+    /* max share (percent) of drawn positions in the output - self-play between equal engines draws
+     * 36-55% of the games (more with more nodes), where lichess data has ~20% drawn positions. Extra
+     * draws shrink the tuned evaluation and cost Elo. Drawn games only write positions while the drawn
+     * share of this process' output stays at or below this - 100 disables it */
+    uint8_t maxDrawPercent { 20 };
+
+    /* positions before this ply (counted from the start position, random moves included) are not
+     * recorded - they are close to the start position and teach the evaluation little */
+    uint16_t minRecordPly { 16 };
 
     /* the opening is discarded if the position after the random moves is too unbalanced */
     Score maxOpeningScore { 150 };
@@ -156,6 +164,10 @@ struct DatagenConfig {
             drawMinPly = *number;
         } else if (key == "drawkeep" && *number <= 100) {
             drawKeepPercent = *number;
+        } else if (key == "drawshare" && *number <= 100) {
+            maxDrawPercent = *number;
+        } else if (key == "minply") {
+            minRecordPly = *number;
         } else if (key == "balance" && *number <= 100) {
             phaseBalancePercent = *number;
         } else if (key == "hash") {
@@ -268,6 +280,12 @@ private:
             const size_t kept = keptPositions(recorded, gameResult.result);
             sampleRecords(kept);
 
+            if (gameResult.result == 0.5) {
+                m_drawnWritten += kept;
+            } else {
+                m_decisiveWritten += kept;
+            }
+
             std::array<uint32_t, s_middleGamePhase + 1> phases {};
             for (size_t i = 0; i < kept; i++) {
                 const auto& record = m_records[i];
@@ -287,17 +305,28 @@ private:
     }
 
     /* amount of positions to keep from a game - drawn games keep fewer (see DatagenConfig)
-     * the fraction is rounded randomly, so the expected amount is exact */
+     * the drawkeep fraction is rounded randomly, so the expected amount is exact */
     size_t keptPositions(size_t recorded, double result)
     {
-        const size_t kept = std::min<size_t>(recorded, m_config.positionsPerGame);
-        if (result != 0.5 || m_config.drawKeepPercent == 100) {
+        size_t kept = std::min<size_t>(recorded, m_config.positionsPerGame);
+        if (result != 0.5) {
             return kept;
         }
 
-        const double expected = kept * (m_config.drawKeepPercent / 100.0);
-        const auto whole = static_cast<size_t>(expected);
-        return whole + (std::uniform_real_distribution<double>(0.0, 1.0)(m_rng) < expected - whole ? 1 : 0);
+        if (m_config.drawKeepPercent < 100) {
+            const double expected = kept * (m_config.drawKeepPercent / 100.0);
+            const auto whole = static_cast<size_t>(expected);
+            kept = whole + (std::uniform_real_distribution<double>(0.0, 1.0)(m_rng) < expected - whole ? 1 : 0);
+        }
+
+        if (m_config.maxDrawPercent < 100) {
+            /* drawn positions allowed so far: drawn / (drawn + decisive) <= share */
+            const double share = m_config.maxDrawPercent / 100.0;
+            const double allowed = share / (1.0 - share) * static_cast<double>(m_decisiveWritten) - static_cast<double>(m_drawnWritten);
+            kept = std::min(kept, static_cast<size_t>(std::max(allowed, 0.0)));
+        }
+
+        return kept;
     }
 
     /* keeps a sample of `count` recorded positions at the front, balanced by game phase (see DatagenConfig)
@@ -371,6 +400,7 @@ private:
         BitBoard board = pickStartPosition();
 
         const auto plies = std::uniform_int_distribution<int>(m_config.minRandomPlies, m_config.maxRandomPlies)(m_rng);
+        m_openingPlies = plies;
         for (int ply = 0; ply < plies; ply++) {
             const auto moves = getLegalMoves(board);
             if (moves.empty()) {
@@ -472,7 +502,8 @@ private:
 
             /* quiet positions only - the static evaluation can't judge tactics */
             const bool isQuiet = !inCheck && !move.isCapture() && !move.isPromotionMove();
-            if (isQuiet && std::abs(whiteScore) < m_config.maxRecordScore) {
+            const bool recordPly = m_openingPlies + ply >= m_config.minRecordPly;
+            if (isQuiet && recordPly && std::abs(whiteScore) < m_config.maxRecordScore) {
                 m_records.emplace_back(parsing::toFen(board), whiteScore, evaluation::computeGamePhase(board));
             }
 
@@ -499,6 +530,9 @@ private:
     std::mt19937_64 m_rng;
     evaluation::Evaluator m_evaluator {};
     Start m_start { Start::Standard };
+    uint16_t m_openingPlies { 0 }; /* random moves played before the game */
+    uint64_t m_drawnWritten { 0 };
+    uint64_t m_decisiveWritten { 0 };
 
     /* recorded positions per game phase in this process - starts at 1 to avoid divisions by zero */
     std::array<uint64_t, s_middleGamePhase + 1> m_recordedPhases = [] {

@@ -49,10 +49,19 @@ TEST_CASE("Datagen: Config parsing", "[datagen]")
     REQUIRE(config.phaseBalancePercent == 0);
     REQUIRE(config.parse("balance=101").has_value());
 
-    REQUIRE(config.drawKeepPercent == 75);
-    REQUIRE_FALSE(config.parse("drawkeep=100").has_value());
     REQUIRE(config.drawKeepPercent == 100);
+    REQUIRE_FALSE(config.parse("drawkeep=75").has_value());
+    REQUIRE(config.drawKeepPercent == 75);
     REQUIRE(config.parse("drawkeep=101").has_value());
+
+    REQUIRE(config.maxDrawPercent == 20);
+    REQUIRE_FALSE(config.parse("drawshare=100").has_value());
+    REQUIRE(config.maxDrawPercent == 100);
+    REQUIRE(config.parse("drawshare=101").has_value());
+
+    REQUIRE(config.minRecordPly == 16);
+    REQUIRE_FALSE(config.parse("minply=0").has_value());
+    REQUIRE(config.minRecordPly == 0);
 
     REQUIRE_FALSE(config.parse("sidenodes=1").has_value());
     REQUIRE(config.nodesPerSide);
