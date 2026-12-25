@@ -113,14 +113,14 @@ private:
          *
          * NOTE: we also add +1 to avoid cancelling out at depth=0 */
 
-        const Score diff = (bestScore - eval) * s_grain;
-        const Score newWeight = std::min<Score>(depth + 1, 16);
-        const Score oldWeight = s_maxWeight - newWeight;
-        Score updated = (entry * oldWeight + diff * newWeight) / s_maxWeight;
+        const int32_t diff = std::clamp<int32_t>(bestScore - eval, -s_maxValue / s_grain, s_maxValue / s_grain) * s_grain;
+        const int32_t newWeight = std::min<int32_t>(depth + 1, 16);
+        const int32_t oldWeight = s_maxWeight - newWeight;
+        int32_t updated = (entry * oldWeight + diff * newWeight) / s_maxWeight;
 
         /* update limits to avoid excessive changes */
-        const Score minUpdate = entry - s_maxUpdate;
-        const Score maxUpdate = entry + s_maxUpdate;
+        const int32_t minUpdate = entry - s_maxUpdate;
+        const int32_t maxUpdate = entry + s_maxUpdate;
 
         updated = std::clamp(updated, minUpdate, maxUpdate); /* first clamp delta */
         updated = std::clamp<Score>(updated, -s_maxValue, s_maxValue); /* then clamp absolute */
