@@ -847,21 +847,20 @@ private:
         /* the null move skips a stack entry - clear the moves so no
          * stale moves are used as previous moves (counter moves, continuation history) */
         (m_stackItr + 1)->move = movegen::nullMove();
-        (m_stackItr + 2)->move = movegen::nullMove();
-        (m_stackItr + 2)->excludedMove = movegen::nullMove();
-        (m_stackItr + 2)->doubleExtensions = m_stackItr->doubleExtensions;
+        (m_stackItr + 1)->excludedMove = movegen::nullMove();
+        (m_stackItr + 1)->doubleExtensions = m_stackItr->doubleExtensions;
 
-        m_stackItr += 2;
+        m_stackItr += 1;
         m_stackItr->board = nullMoveBoard;
 
-        m_ply += 2;
+        m_ply += 1;
 
         /* perform search with reduced depth (based on reduction limit) */
         const uint8_t reduction = std::min<uint8_t>(depth, spsa::nmpReductionBase + depth / spsa::nmpReductionDivisor + evalReduction);
         Score score = -zeroWindow(depth - reduction, nullMoveBoard, -beta + 1, !cutNode, true);
 
-        m_ply -= 2;
-        m_stackItr -= 2;
+        m_ply -= 1;
+        m_stackItr -= 1;
         m_repetition.remove();
 
         if (score >= beta) {
