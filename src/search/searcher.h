@@ -762,21 +762,26 @@ private:
 
         const auto ttMove = tryFetchTtMove(ttProbe);
 
-        /* noisy picker auto prunes bad noisy - no need to handle it here */
-        MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
-
+        uint16_t movesSearched = 0;
+        const auto searchMoves = [&](auto& picker) -> bool {
         while (const auto& moveOpt = picker.pickNextMove(board)) {
             const auto move = moveOpt.value();
+
+            /* checked: once an evasion that isn't mated is found, skip the quiet and bad noisy evasions */
+            if (isChecked && bestScore > -s_mateScore && picker.getPhase() > PickerPhase::NoisyGood) {
+                break;
+            }
 
             if (!makeMove(board, move)) {
                 continue;
             }
 
+            movesSearched++;
             const Score score = -quiesence<isPv>(m_stackItr->board, -beta, -alpha);
             undoMove();
 
             if (isSearchStopped())
-                return s_minScore;
+                return false;
 
             if (score > bestScore) {
                 bestScore = score;
@@ -793,6 +798,21 @@ private:
                 ttFlag = core::TtExact;
                 alpha = score;
             }
+        }
+        return true;
+        };
+
+        if (isChecked) {
+            MovePicker<movegen::MovePseudoLegal> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+            if (!searchMoves(picker))
+                return s_minScore;
+            if (movesSearched == 0)
+                return -s_mateValue + m_ply;
+        } else {
+            /* noisy picker auto prunes bad noisy - no need to handle it here */
+            MovePicker<movegen::MoveNoisy> picker { m_searchTables, m_ply, PickerPhase::GenerateMoves, ttMove };
+            if (!searchMoves(picker))
+                return s_minScore;
         }
 
         core::TranspositionTable::writeEntry(m_stackItr->board.hash, bestScore, m_stackItr->eval - correction, bestMove, ttPv, 0, m_ply, ttFlag);
