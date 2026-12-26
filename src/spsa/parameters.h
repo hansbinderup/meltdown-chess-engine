@@ -22,26 +22,26 @@
  *
  * For more details, see: src/spsa/README.md */
 #define TUNABLE_LIST(TUNABLE)                                       \
-    TUNABLE(rfpMargin, Score, 75, 25, 150, 5)                       \
-    TUNABLE(rfpWorseningMargin, Score, 25, 0, 75, 5)                \
-    TUNABLE(nmpReductionBase, uint8_t, 3, 1, 6, 1)                  \
-    TUNABLE(nmpReductionDivisor, uint8_t, 3, 2, 8, 1)               \
-    TUNABLE(nmpEvalDivisor, Score, 200, 100, 400, 20)               \
-    TUNABLE(razorMargin, Score, 200, 100, 400, 20)                  \
+    TUNABLE(rfpMargin, Score, 57, 25, 150, 5)                       \
+    TUNABLE(rfpWorseningMargin, Score, 7, 0, 75, 5)                 \
+    TUNABLE(nmpReductionBase, uint8_t, 5, 1, 6, 1)                  \
+    TUNABLE(nmpReductionDivisor, uint8_t, 4, 2, 8, 1)               \
+    TUNABLE(nmpEvalDivisor, Score, 208, 100, 400, 20)               \
+    TUNABLE(razorMargin, Score, 227, 100, 400, 20)                  \
     TUNABLE(lmpBase, uint8_t, 3, 1, 8, 1)                           \
-    TUNABLE(fpBase, Score, 80, 0, 200, 10)                          \
-    TUNABLE(fpMargin, Score, 80, 20, 200, 10)                       \
-    TUNABLE(seeQuietMargin, Score, 60, 20, 120, 5)                  \
-    TUNABLE(seeNoisyMargin, Score, 20, 5, 50, 2)                    \
-    TUNABLE(seMargin, Score, 16, 4, 64, 4)                          \
-    TUNABLE(seDoubleMargin, Score, 20, 0, 60, 3)                    \
-    TUNABLE(seTripleMargin, Score, 100, 40, 250, 10)                \
-    TUNABLE(aspirationWindow, Score, 25, 10, 60, 3)                 \
-    TUNABLE(aspirationMaxWindow, uint16_t, 500, 200, 1000, 50)      \
-    TUNABLE(pawnCorrectionWeight, uint16_t, 404, 100, 500, 25)      \
-    TUNABLE(materialCorrectionWeight, uint16_t, 526, 500, 1500, 50) \
-    TUNABLE(threatCorrectionWeight, uint16_t, 580, 250, 1000, 25)   \
-    TUNABLE(nonPawnCorrectionWeight, uint16_t, 300, 100, 1000, 25)  \
+    TUNABLE(fpBase, Score, 27, 0, 200, 10)                          \
+    TUNABLE(fpMargin, Score, 71, 20, 200, 10)                       \
+    TUNABLE(seeQuietMargin, Score, 53, 20, 120, 5)                  \
+    TUNABLE(seeNoisyMargin, Score, 21, 5, 50, 2)                    \
+    TUNABLE(seMargin, Score, 31, 4, 64, 4)                          \
+    TUNABLE(seDoubleMargin, Score, 9, 0, 60, 3)                     \
+    TUNABLE(seTripleMargin, Score, 150, 40, 250, 10)                \
+    TUNABLE(aspirationWindow, Score, 17, 10, 60, 3)                 \
+    TUNABLE(aspirationMaxWindow, uint16_t, 774, 200, 1000, 50)      \
+    TUNABLE(pawnCorrectionWeight, uint16_t, 451, 100, 500, 25)      \
+    TUNABLE(materialCorrectionWeight, uint16_t, 583, 500, 1500, 50) \
+    TUNABLE(threatCorrectionWeight, uint16_t, 617, 250, 1000, 25)   \
+    TUNABLE(nonPawnCorrectionWeight, uint16_t, 335, 100, 1000, 25)  \
     TUNABLE(timeManIncFrac, uint16_t, 122, 1, 150, 5)               \
     TUNABLE(timeManBaseFrac, uint16_t, 42, 1, 150, 5)               \
     TUNABLE(timeManLimitFrac, uint16_t, 80, 1, 150, 5)              \
@@ -56,16 +56,16 @@
     TUNABLE(timeManPlyMul, uint16_t, 93, 0, 200, 10)                \
     TUNABLE(timeManLogTimeMul, uint16_t, 10, 0, 40, 3)              \
     TUNABLE(timeManBehindMul, uint16_t, 90, 0, 150, 10)             \
-    TUNABLE(seePawnValue, int32_t, 120, 50, 200, 5)                 \
-    TUNABLE(seeKnightValue, int32_t, 286, 200, 500, 10)             \
-    TUNABLE(seeBishopValue, int32_t, 328, 200, 500, 10)             \
-    TUNABLE(seeRookValue, int32_t, 511, 350, 750, 10)               \
-    TUNABLE(seeQueenValue, int32_t, 866, 750, 1150, 10)             \
-    TUNABLE(historyBonusMargin, int32_t, 170, 50, 400, 20)          \
-    TUNABLE(historyBonusBase, int32_t, 50, 0, 300, 20)              \
-    TUNABLE(historyBonusMax, int32_t, 1600, 500, 3000, 100)         \
-    TUNABLE(historyLmrDivisor, int32_t, 8192, 2048, 16384, 512)     \
-    TUNABLE(captHistOrderDivisor, int32_t, 64, 16, 256, 8)
+    TUNABLE(seePawnValue, int32_t, 94, 50, 200, 5)                  \
+    TUNABLE(seeKnightValue, int32_t, 247, 200, 500, 10)             \
+    TUNABLE(seeBishopValue, int32_t, 339, 200, 500, 10)             \
+    TUNABLE(seeRookValue, int32_t, 557, 350, 750, 10)               \
+    TUNABLE(seeQueenValue, int32_t, 846, 750, 1150, 10)             \
+    TUNABLE(historyBonusMargin, int32_t, 235, 50, 400, 20)          \
+    TUNABLE(historyBonusBase, int32_t, 4, 0, 300, 20)               \
+    TUNABLE(historyBonusMax, int32_t, 1831, 500, 3000, 100)         \
+    TUNABLE(historyLmrDivisor, int32_t, 8118, 2048, 16384, 512)     \
+    TUNABLE(captHistOrderDivisor, int32_t, 62, 16, 256, 8)
 
 /* fixed search limits - depth cutoffs are design choices and are not tuned,
  * as SPSA struggles with small integer ranges */

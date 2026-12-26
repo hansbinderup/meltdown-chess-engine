@@ -90,6 +90,8 @@ void generateGames(uint64_t games, uint8_t frcPercent, uint8_t dfrcPercent, uint
     config.frcPercent = frcPercent;
     config.dfrcPercent = dfrcPercent;
     config.phaseBalancePercent = phaseBalancePercent;
+    /* keep drawn games too - the draw share cap would leave a lone drawn game with no positions */
+    config.maxDrawPercent = 100;
 
     REQUIRE(tools::Datagen::run(config) == 0);
 
