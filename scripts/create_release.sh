@@ -21,12 +21,25 @@ ARCHS=(
 rm -rf "$RELEASE_DIR" || true
 mkdir -p "$RELEASE_DIR"
 
+# PGO: record one profile with bench on a linux build with profiling - all release builds use it.
+# it's built with the system clang, as llvm-mingw's clang (first in PATH) has no linux profiling runtime
+PGO_DIR=".build-pgo"
+rm -rf "$PGO_DIR"
+(
+    export PATH="/usr/bin:$PATH"
+    meson setup "$PGO_DIR" --cross-file targets/linux-x86-64-v3.txt --buildtype=release -Db_pgo=generate
+    meson compile -C "$PGO_DIR"
+    LLVM_PROFILE_FILE="$PGO_DIR/pgo.profraw" "$PGO_DIR/meltdown-chess-engine" bench
+    llvm-profdata merge -o "$PGO_DIR/default.profdata" "$PGO_DIR/pgo.profraw"
+)
+
 for ARCH in "${ARCHS[@]}"; do
     echo "Building for $ARCH..."
 
     # Clean build directory for each architecture
     rm -rf "$BUILD_DIR"
-    meson setup "$BUILD_DIR" --cross-file targets/$ARCH.txt --wipe --buildtype=release -Dmeltdown-version="$VERSION"
+    meson setup "$BUILD_DIR" --cross-file targets/$ARCH.txt --wipe --buildtype=release -Dmeltdown-version="$VERSION" -Db_pgo=use
+    cp "$PGO_DIR/default.profdata" "$BUILD_DIR/"
 
     meson compile -C "$BUILD_DIR"
 
