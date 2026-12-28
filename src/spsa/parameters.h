@@ -65,7 +65,8 @@
     TUNABLE(historyBonusBase, int32_t, 4, 0, 300, 20)               \
     TUNABLE(historyBonusMax, int32_t, 1831, 500, 3000, 100)         \
     TUNABLE(historyLmrDivisor, int32_t, 8118, 2048, 16384, 512)     \
-    TUNABLE(captHistOrderDivisor, int32_t, 62, 16, 256, 8)
+    TUNABLE(captHistOrderDivisor, int32_t, 62, 16, 256, 8)          \
+    TUNABLE(captHistLmrDivisor, int32_t, 6144, 2048, 16384, 512)
 
 /* fixed search limits - depth cutoffs are design choices and are not tuned,
  * as SPSA struggles with small integer ranges */

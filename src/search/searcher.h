@@ -498,11 +498,11 @@ public:
                 int8_t reduction = 0;
                 if (movesSearched >= spsa::lmrMinMoves
                     && depth >= spsa::lmrDepthLimit
-                    && !move.isCapture()
                     && !move.isPromotionMove()) {
 
                     const bool isGivingCheck = core::isKingAttacked(m_stackItr->board);
-                    reduction = getLmrReduction(depth, movesSearched);
+                    const bool isCapture = move.isCapture();
+                    reduction = isCapture ? getNoisyLmrReduction(depth, movesSearched) : getLmrReduction(depth, movesSearched);
 
                     reduction -= static_cast<int8_t>(isChecked); /* reduce less when checked */
                     reduction -= static_cast<int8_t>(isGivingCheck); /* reduce less when giving check */
@@ -511,8 +511,13 @@ public:
                     reduction += static_cast<int8_t>(cutNode); /* reduce more when cut-node */
 
                     /* reduce less for moves that have performed well, more for those that haven't */
-                    const int32_t history = getQuietHistory(board, move, m_stackItr->piece, continuationEntries);
-                    reduction -= static_cast<int8_t>(history / spsa::historyLmrDivisor);
+                    if (isCapture) {
+                        const int32_t history = m_searchTables.getCaptureHistory(board, move);
+                        reduction -= static_cast<int8_t>(history / spsa::captHistLmrDivisor);
+                    } else {
+                        const int32_t history = getQuietHistory(board, move, m_stackItr->piece, continuationEntries);
+                        reduction -= static_cast<int8_t>(history / spsa::historyLmrDivisor);
+                    }
 
                     /* NOTE: clamp as signed - a negative reduction must become 0, not wrap around */
                     reduction = static_cast<int8_t>(std::clamp<int>(reduction, 0, newDepth));
