@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cctype>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -219,8 +220,9 @@ TEST_CASE("Scoring", "[scoring]")
             REQUIRE(board.has_value());
 
             movegen::ValidMoves results {};
-            SearchTables searchTables {};
-            MovePicker<movegen::MoveCapture> picker { searchTables, 0, PickerPhase::GenerateMoves };
+            /* the search tables are too big for the stack */
+            auto searchTables = std::make_unique<SearchTables>();
+            MovePicker<movegen::MoveCapture> picker { *searchTables, 0, PickerPhase::GenerateMoves };
 
             while (const auto moveOpt = picker.pickNextMove(*board)) {
                 results.addMove(moveOpt.value());
@@ -241,8 +243,9 @@ TEST_CASE("Scoring", "[scoring]")
             REQUIRE(board.has_value());
 
             movegen::ValidMoves results {};
-            SearchTables searchTables {};
-            MovePicker<movegen::MovePseudoLegal> picker { searchTables, 0, PickerPhase::GenerateMoves };
+            /* the search tables are too big for the stack */
+            auto searchTables = std::make_unique<SearchTables>();
+            MovePicker<movegen::MovePseudoLegal> picker { *searchTables, 0, PickerPhase::GenerateMoves };
 
             while (const auto moveOpt = picker.pickNextMove(*board)) {
                 results.addMove(moveOpt.value());

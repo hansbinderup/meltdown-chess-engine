@@ -6,6 +6,7 @@
 #include "search/counter_moves.h"
 #include "search/history_moves.h"
 #include "search/killer_moves.h"
+#include "search/pawn_history.h"
 #include "search/pv_table.h"
 
 namespace search {
@@ -20,6 +21,7 @@ public:
         for (auto& continuationHistory : m_continuationHistory) {
             continuationHistory.reset();
         }
+        m_pawnHistory.reset();
         m_counterMoves.reset();
         m_pvTable.reset();
     }
@@ -104,6 +106,17 @@ public:
         return m_continuationHistory[plyOffset - 1].getEntry(prevPiece, prevTo);
     }
 
+    /* pawn history entry for the pawn structure of the board - indexed by [piece][to] */
+    inline PieceToHistory& getPawnHistoryEntry(const BitBoard& board)
+    {
+        return m_pawnHistory.getEntry(board);
+    }
+
+    inline const PieceToHistory& getPawnHistoryEntry(const BitBoard& board) const
+    {
+        return m_pawnHistory.getEntry(board);
+    }
+
     inline void updateHistoryMoves(const BitBoard& board, movegen::Move move, int32_t bonus)
     {
         m_historyMoves.update(board.player, move, board.attacks[nextPlayer(board.player)], bonus);
@@ -149,6 +162,7 @@ private:
     HistoryMoves m_historyMoves {};
     CaptureHistory m_captureHistory {};
     std::array<ContinuationHistory, s_continuationPlies> m_continuationHistory {};
+    PawnHistory m_pawnHistory {};
     CounterMoves m_counterMoves {};
     CorrectionHistory m_correctionHistory {};
 };

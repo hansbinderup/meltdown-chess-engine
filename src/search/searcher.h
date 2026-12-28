@@ -642,11 +642,14 @@ private:
     inline void updateQuietHistory(const BitBoard& board, movegen::Move cutoffMove, uint8_t depth, const ContinuationEntries& continuationEntries, const std::array<movegen::Move, size>& quietsSearched, uint8_t quietsSearchedCount)
     {
         const int32_t bonus = std::min(spsa::historyBonusMargin * depth - spsa::historyBonusBase, spsa::historyBonusMax);
+        auto& pawnEntry = m_searchTables.getPawnHistoryEntry(board);
 
         const auto updateMove = [&](movegen::Move move, int32_t moveBonus) {
             m_searchTables.updateHistoryMoves(board, move, moveBonus);
 
             const auto piece = board.getAttackerAtSquare(move.fromSquare(), board.player).value();
+            applyHistoryBonus(pawnEntry[piece][move.toPos()], moveBonus);
+
             for (auto* entry : continuationEntries) {
                 if (entry != nullptr) {
                     applyHistoryBonus((*entry)[piece][move.toPos()], moveBonus);
@@ -681,10 +684,12 @@ private:
         }
     }
 
-    /* combined history score of a quiet move - butterfly and continuation history */
+    /* combined history score of a quiet move - butterfly, continuation and pawn history */
     inline int32_t getQuietHistory(const BitBoard& board, movegen::Move move, Piece piece, const ContinuationEntries& continuationEntries) const
     {
-        return m_searchTables.getHistoryMove(board, move) + getContinuationScore(continuationEntries, piece, move.toPos());
+        return m_searchTables.getHistoryMove(board, move)
+            + getContinuationScore(continuationEntries, piece, move.toPos())
+            + m_searchTables.getPawnHistoryEntry(board)[piece][move.toPos()];
     }
 
     /* continuation history entries for the moves 1 and 2 plies back

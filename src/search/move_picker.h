@@ -319,6 +319,8 @@ private:
             ? std::make_optional(m_searchTables.getCounterMove(m_prevMove.value()))
             : std::nullopt;
 
+        const auto& pawnEntry = m_searchTables.getPawnHistoryEntry(board);
+
         for (uint16_t i = m_quietBegin; i < m_quietEnd; i++) {
             if (m_moves[i] == killerMoves.first) {
                 m_scores[i] = MovePickerOffsets::KillerMoveFirst;
@@ -329,7 +331,8 @@ private:
             } else {
                 const auto piece = board.getAttackerAtSquare<player>(m_moves[i].fromSquare()).value();
                 m_scores[i] = m_searchTables.getHistoryMove(board, m_moves[i])
-                    + getContinuationScore(m_continuationEntries, piece, m_moves[i].toPos());
+                    + getContinuationScore(m_continuationEntries, piece, m_moves[i].toPos())
+                    + pawnEntry[piece][m_moves[i].toPos()];
             }
         }
     }
